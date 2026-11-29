@@ -44,6 +44,9 @@ Keep project-specific advice in that project's docs.
   - Keep framework entry points where the framework expects them.
   - Group the behavior they call by feature, and keep small, cohesive directories flat.
   - A directory listing should show where to start, which files belong to the task, and where the next similar feature would go.
+  - Keep a focused test beside its implementation when the pair is easy to spot, such as `parser.ts` and `parser.test.ts`.
+  - When feature-wide suites and fixtures obscure the implementation, group them in a feature-local `tests/` directory.
+    Choose by what a reader can find at a glance, not by file count.
 
 - [Locality of behavior](https://htmx.org/essays/locality-of-behaviour/)
   - Keep triggers, guards, and the order of operations visible where the behavior is invoked or declared.
