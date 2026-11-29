@@ -128,6 +128,17 @@ Keep project-specific advice in that project's docs.
 
 ## Review checks
 
+- Teach the contract in the test file beside the implementation
+  - Show the usual input, operation, and expected result together. Keep fixture details out of the way, but leave meaningful inputs visible.
+  - Keep edge cases a caller needs to understand. For an access filter, show that it returns the allowed item and omits the denied one.
+  - If exhaustive combinations or regression cases bury those examples, move them to a named suite in the feature’s `tests/` directory.
+    Split when it helps the reader, not because a case is unusual.
+  - Group tests by the behavior they promise so a reader can spot what’s missing.
+    Even a large suite can leave a behavior untested when case names sound right
+    but the inputs or assertions don’t distinguish correct behavior from a bug.
+    For example, if “removes duplicates” only checks that the result is shorter, returning an empty list would pass.
+    With input `[a, a, b]`, check that one `a` and one `b` remain. That shows both what should change and what must be preserved.
+
 - Test the distinction
   - Ask what broken behavior could still pass the test and what valid change could make it fail.
   - For example, test a filter with both a matching item and a nonmatching item.
