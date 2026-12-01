@@ -3,6 +3,9 @@
 Write for the plain-text editor first.
 Use [this skill’s source](../SKILL.md) as the primary example of list structure and prose line breaks.
 
+The conventions below apply to both human-facing and agent-facing Markdown.
+Only the final section, [Human-readable docs](#human-readable-docs), is specific to documents people read or maintain.
+
 ## Structure and emphasis
 
 - Make the list easy to skim by reading just the parent bullets.
@@ -58,3 +61,20 @@ Use [this skill’s source](../SKILL.md) as the primary example of list structur
 
 - Read the changed prose in source form even if nothing was flagged.
   - Keep natural breaks and rejoin lines split just to fit a width.
+
+## Human-readable docs
+
+- Organize around the reader’s purpose.
+  - What brought someone here? Lead with what they need to understand, decide, or do, rather than how the system is organized.
+
+- Keep the document, its sections, and its paragraphs brief.
+  - Give each one a job. Cut what doesn’t serve it.
+  - Avoid a wall of text. Start a new paragraph when the thought changes and a new section when the reader’s question changes.
+
+- Give the reader enough context to act with confidence.
+  - Use terms they already know. Explain an unfamiliar term or constraint where it first affects their choice.
+  - Keep details that change what they should do or how they can tell it worked.
+
+- Let the reader choose when to go deeper.
+  - Keep the common path readable on its own. Link to specialized material at the point where someone would need it.
+  - Name what the link helps them answer so they can decide whether to follow it.
