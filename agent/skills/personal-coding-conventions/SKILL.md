@@ -16,6 +16,7 @@ Keep project-specific advice in that project's docs.
 
 - Read [Go conventions](references/go.md) when working on Go code.
 - Read [TypeScript conventions](references/typescript.md) when working on TypeScript code.
+- Read [Unity C# conventions](references/unity-csharp.md) when working on Unity C# scripts.
 - Read [Markdown conventions](references/markdown.md) when working on Markdown.
 
 ## Design and placement
