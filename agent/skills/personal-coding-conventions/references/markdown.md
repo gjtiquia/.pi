@@ -69,8 +69,9 @@ Published product docs serve a different audience.
 - Organize around the reader’s purpose.
   - What brought someone here? Lead with what they need to understand, decide, or do, rather than how the system is organized.
 
-- Keep the document, its sections, and its paragraphs brief.
-  - Give each one a job. Cut what doesn’t serve it.
+- Make the reader’s job shorter, not just the page.
+  - Keep sections and paragraphs brief, but let the page stand on its own for the task it promises.
+  - Keep details together when seeing them side by side helps someone understand, decide, or act.
   - Avoid a wall of text. Start a new paragraph when the thought changes and a new section when the reader’s question changes.
 
 - Give the reader enough context to act with confidence.
@@ -78,5 +79,19 @@ Published product docs serve a different audience.
   - Keep details that change what they should do or how they can tell it worked.
 
 - Let the reader choose when to go deeper.
-  - Keep the common path readable on its own. Link to specialized material at the point where someone would need it.
+  - Link out for a different task or more depth, not merely because the same information exists elsewhere.
   - Name what the link helps them answer so they can decide whether to follow it.
+
+- Review from findings, not from a fresh draft.
+  - First read the existing page without rewriting it. List the reader problems you can demonstrate in the original.
+    “The reader could also do it another way” is not a finding.
+  - Edit only the passages implicated by those findings. If every candidate change is a preference, report no edits.
+
+- Match the scope of an edit to the reader’s difficulty.
+  - Scan the page as a newcomer: can you recognize your task, tell what applies, and find what you can skip?
+  - Preserve what already works. A map, example, or sequence of commands can lose its value when split up or replaced by links.
+  - Correct a stale instruction where it stands. If the reader has to piece a task together across sections, regroup it around that task.
+  - Before reorganizing, try finding and following the task in the existing page. Where exactly does that path break down?
+    Edit at that scale: a line, a section, or the whole page. Leave independently useful sections alone.
+  - Consult recent edits when intent is unclear. Treat a contributor’s deliberate selection, grouping, or omission as evidence.
+    Don’t reverse it without a reader problem that outweighs the reason for it.
