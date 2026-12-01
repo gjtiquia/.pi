@@ -3,8 +3,10 @@
 Write for the plain-text editor first.
 Use [this skill’s source](../SKILL.md) as the primary example of list structure and prose line breaks.
 
-The conventions below apply to both human-facing and agent-facing Markdown.
-Only the final section, [Human-readable docs](#human-readable-docs), is specific to documents people read or maintain.
+The general conventions below apply to all Markdown.
+Here, “human-facing” means written for a human contributor to the repository.
+See [Docs for human contributors](#docs-for-human-contributors).
+Published product docs serve a different audience.
 
 ## Structure and emphasis
 
@@ -62,7 +64,7 @@ Only the final section, [Human-readable docs](#human-readable-docs), is specific
 - Read the changed prose in source form even if nothing was flagged.
   - Keep natural breaks and rejoin lines split just to fit a width.
 
-## Human-readable docs
+## Docs for human contributors
 
 - Organize around the reader’s purpose.
   - What brought someone here? Lead with what they need to understand, decide, or do, rather than how the system is organized.

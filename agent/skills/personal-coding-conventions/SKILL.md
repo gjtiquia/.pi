@@ -18,8 +18,8 @@ Keep project-specific advice in that project's docs.
 - Read [TypeScript conventions](references/typescript.md) when working on TypeScript code.
 - Read [Unity C# conventions](references/unity-csharp.md) when working on Unity C# scripts.
 - Read [Markdown conventions](references/markdown.md) when working on Markdown.
-  Write READMEs for people and keep `AGENTS.md` easy for people to review.
-  See [human-readable docs](references/markdown.md#human-readable-docs) for what to include and what to link.
+  Write repository READMEs for human contributors and keep `AGENTS.md` easy for them to review.
+  See [docs for human contributors](references/markdown.md#docs-for-human-contributors) for what to include and what to link.
 
 ## Design and placement
 
