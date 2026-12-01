@@ -90,7 +90,8 @@ Published product docs serve a different audience.
   - Name what the link helps them answer so they can decide whether to follow it.
 
 - Choose the format for how the reader will use it.
-  - For shell procedures, prefer a `bash` block in execution order, with short `#` comments and commands easy to copy line by line.
+  - For shell procedures, prefer a `bash` block in execution order. Put short `#` comments above the command so its line copies cleanly.
+  - Leave a blank line between commands by default. Keep commands together when they form a single step.
   - Use bullets for choices and peer facts. Use a paragraph when the relationship between ideas matters more than the list.
 
 - Review from findings, not from a fresh draft.
