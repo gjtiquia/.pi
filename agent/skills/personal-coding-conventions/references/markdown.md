@@ -67,7 +67,12 @@ Published product docs serve a different audience.
 ## Docs for human contributors
 
 - Organize around the reader’s purpose.
-  - What brought someone here? Lead with what they need to understand, decide, or do, rather than how the system is organized.
+  - What do contributors usually do with this part of the project? Using it and modifying it are often different jobs.
+  - Orient newcomers, distinguish one-time setup from routine use, and give space to tasks in proportion to their frequency.
+    Include a rare exception when missing it would be costly; put the warning beside the decision it affects.
+  - Scope a directory README to what that directory owns. For config, map the settings people look up to the files and effects.
+    For a tool, show how to set it up and use it. Mention alternatives without turning each README into the other's manual.
+  - Select what belongs before polishing it. Omit rarely used maintenance procedures unless leaving them out risks a costly mistake.
 
 - Make the reader’s job shorter, not just the page.
   - Keep sections and paragraphs brief, but let the page stand on its own for the task it promises.
@@ -80,7 +85,13 @@ Published product docs serve a different audience.
 
 - Let the reader choose when to go deeper.
   - Link out for a different task or more depth, not merely because the same information exists elsewhere.
+  - Keep links in a contributor procedure human-facing. Replace links to agent notes with the decisions or safeguards needed here.
+    An index whose purpose is to help people browse agent docs is an exception.
   - Name what the link helps them answer so they can decide whether to follow it.
+
+- Choose the format for how the reader will use it.
+  - For shell procedures, prefer a `bash` block in execution order, with short `#` comments and commands easy to copy line by line.
+  - Use bullets for choices and peer facts. Use a paragraph when the relationship between ideas matters more than the list.
 
 - Review from findings, not from a fresh draft.
   - First read the existing page without rewriting it. List the reader problems you can demonstrate in the original.
