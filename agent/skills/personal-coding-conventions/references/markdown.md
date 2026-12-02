@@ -82,6 +82,8 @@ Published product docs serve a different audience.
 - Give the reader enough context to act with confidence.
   - Use terms they already know. Explain an unfamiliar term or constraint where it first affects their choice.
   - Keep details that change what they should do or how they can tell it worked.
+  - When documenting an option, ask who uses it and for what task.
+    If you can explain what it does but can’t find a concrete use, flag it for review rather than inventing a reason to keep it.
 
 - Let the reader choose when to go deeper.
   - Link out for a different task or more depth, not merely because the same information exists elsewhere.
