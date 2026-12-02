@@ -20,6 +20,10 @@ Published product docs serve a different audience.
 - Keep short lists of peers flat.
   - A list of reference links needs neither labels nor nested bullets.
 
+- Put links where readers need them.
+  - Use inline `[label](URL)` links rather than collecting link definitions at the bottom of the file.
+  - If a link interrupts the paragraph, give it a short bullet beside the step or concept it explains.
+
 - Prefer lists over tables so readers can scan without a preview.
 
 - Use plain text by default. Let spacing and nesting show the hierarchy.
