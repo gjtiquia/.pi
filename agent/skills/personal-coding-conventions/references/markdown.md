@@ -82,6 +82,8 @@ Published product docs serve a different audience.
 - Give the reader enough context to act with confidence.
   - Use terms they already know. Explain an unfamiliar term or constraint where it first affects their choice.
   - Keep details that change what they should do or how they can tell it worked.
+  - When a task spans several tools or services, trace one familiar action through them if the reader needs that context.
+    Before listing files or commands, show what each part does and where the paths differ so readers can choose the right one.
   - When documenting an option, ask who uses it and for what task.
     If you can explain what it does but can’t find a concrete use, flag it for review rather than inventing a reason to keep it.
 
