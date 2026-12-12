@@ -15,3 +15,4 @@
 agent/install
 agent/bin
 /agent/crashes.json
+/agent-browser/profile
