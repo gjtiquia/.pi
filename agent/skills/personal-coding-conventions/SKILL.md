@@ -43,6 +43,11 @@ Keep project-specific advice in that project's docs.
   - Choose straightforward control flow and concrete implementations.
   - Introduce abstraction, indirection, or configuration when it clarifies the code or satisfies a demonstrated requirement.
 
+- Keep substantial embedded programs in their native language
+  - When shell scripts, SQL or shaders would benefit from their own editor tooling, linting or tests,
+    prefer a dedicated source file over assembling the program from host-language strings.
+  - Keep configuration and execution in the host language. Pass dynamic values through bindings or safely quoted parameters.
+
 - Framework and library defaults
   - Start with the defaults.
   - When they fall short, prefer supported configuration or extension points over workarounds you'll have to maintain across upgrades.
