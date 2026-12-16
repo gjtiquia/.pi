@@ -21,6 +21,16 @@ Keep project-specific advice in that project's docs.
   Write repository READMEs for human contributors and keep `AGENTS.md` easy for them to review.
   See [docs for human contributors](references/markdown.md#docs-for-human-contributors) for what to include and what to link.
 
+## Working with existing conventions
+
+- Prefer consistent project conventions over personal preferences by default, from architecture and naming to code and prose style.
+  Where the project has no clear precedent, use the personal conventions below.
+- When the approaches differ, compare their tradeoffs in the task at hand.
+  Suggest a personal practice that would improve the project, or a project practice worth carrying into other projects.
+  Raise it only when you can explain a concrete benefit.
+- Get agreement before changing an established convention or updating this skill.
+  Keep unrelated migrations out of the current change.
+
 ## Design and placement
 
 - Preserve adjacent workflows
@@ -50,6 +60,11 @@ Keep project-specific advice in that project's docs.
   - Keep a focused test beside its implementation when the pair is easy to spot, such as `parser.ts` and `parser.test.ts`.
   - When feature-wide suites and fixtures obscure the implementation, group them in a feature-local `tests/` directory.
     Choose by what a reader can find at a glance, not by file count.
+
+- State and resource lifetimes
+  - Identify who owns retained data, when to clear it and when to stop live work. These can be separate decisions.
+  - For example, a disconnect can stop polling and retries while the open tab keeps its samples until the user clears or closes it.
+  - Test both sides of the transition: what stops and what survives.
 
 - [Locality of behavior](https://htmx.org/essays/locality-of-behaviour/)
   - Keep triggers, guards, and the order of operations visible where the behavior is invoked or declared.
@@ -126,10 +141,13 @@ Keep project-specific advice in that project's docs.
   - Treat 132 characters as a guideline, not a limit or a width to fill.
   - If a sentence needs a break, split after punctuation at a natural pause. If there is no such pause, keep the longer line.
 
-- Existing conventions
-  - Match the surrounding code or document's style unless changing that convention is part of the task.
-
 ## Review checks
+
+- Verify external behavior against a representative system
+  - Before relying on a CLI or API response, check the exact operation on the target version when safe and authorized.
+  - Turn observed responses into sanitized test fixtures. Preserve relevant details such as output streams, exit codes and error formats.
+  - If verification would change external state, explain the risk and ask first.
+    If the target is unavailable, say what remains unverified and request a representative response or access.
 
 - Teach the contract in the test file beside the implementation
   - Show the usual input, operation, and expected result together. Keep fixture details out of the way, but leave meaningful inputs visible.
