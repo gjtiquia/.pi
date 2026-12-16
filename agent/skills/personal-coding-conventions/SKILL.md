@@ -81,6 +81,11 @@ Keep project-specific advice in that project's docs.
   - Keep a small, single-use rule with its caller when reading them together is clearer than navigating to a helper.
   - Extract implementation details, and centralize policy when it must apply consistently across callers.
 
+- Express rules at their natural scope
+  - Ask whether new instances should inherit the rule. If so, target the category instead of listing each instance.
+  - For example, use `*.sh text eol=lf` in `.gitattributes` when all shell scripts need LF line endings.
+  - Use an explicit path when the rule applies only to that file.
+
 - Prevent behavioral drift
   - Ask: would changing one caller's behavior without changing the other's be a bug?
   - When callers make the same decision for the same reason, share the rule behind an interface that names the decision.
