@@ -12,6 +12,7 @@ import {
 	type FormattedActivityUpdate,
 } from "./shared/activity/status-tracker.js";
 import { ActivityPostBuffer } from "./shared/activity/post-buffer.js";
+import { reviewCommand } from "./review-command.js";
 import { closeCurrentTmuxWindow, launchOneShotTmuxWindow, launchRemoteTmuxWindow } from "./tmux-windows.js";
 import { loadMattermostEnv, readMattermostConfig } from "../../mattermost/config.js";
 
@@ -534,6 +535,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 			return `Remote status: ${threadStatus}.`;
 		};
 		return [
+			reviewCommand(ctx.cwd),
 			{
 				name: "one-shot",
 				usage: ["!one-shot <prompt> — start an independent remote Pi in a new tmux window"],
