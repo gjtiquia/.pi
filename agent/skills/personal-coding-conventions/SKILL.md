@@ -11,6 +11,7 @@ Apply these preferences within the requested scope and the repository's explicit
 When adding or revising a convention, state the decision that carries across projects.
 Use the smallest concrete example that makes the distinction clear.
 Keep project-specific advice in that project's docs.
+For the reasoning behind these preferences, see [ownership and gardening](philosophy/README.md).
 
 ## References
 
@@ -33,6 +34,8 @@ Keep project-specific advice in that project's docs.
 
 ## Design and placement
 
+**SIMPLICITY > COMPLEXITY**
+
 - Preserve adjacent workflows
   - Keep existing commands, defaults, and feedback loops outside the requested scope.
   - For example, adding one service to a local stack should preserve how contributors start and reload another service.
@@ -42,6 +45,11 @@ Keep project-specific advice in that project's docs.
   - Prefer the simplest design that meets current requirements.
   - Choose straightforward control flow and concrete implementations.
   - Introduce abstraction, indirection, or configuration when it clarifies the code or satisfies a demonstrated requirement.
+
+- Make recurring decisions once
+  - Choose a default for the common path. Prefer an obvious neighbor to copy over another instruction about placement.
+  - When a mistake recurs, look first for a clearer interface, a structural constraint or a check that would catch it.
+  - Keep repositories usable without personal skills. When changing setup, try it in a clean copy without local state.
 
 - Keep substantial embedded programs in their native language
   - When shell scripts, SQL or shaders would benefit from their own editor tooling, linting or tests,
@@ -57,6 +65,7 @@ Keep project-specific advice in that project's docs.
 - File length is a review signal, not a limit
   - Around 500 lines in a source file is a warning to check cohesion. At 1,000 lines or more, look closely for responsibilities that change independently.
   - Split where the boundary makes code easier to find and change. A parser and a formatter may deserve separate files; one cohesive grammar can stay together.
+  - Check the shape of a new feature on its first diff too. If a useful split falls outside the task, flag it separately.
 
 - Directory layout
   - Keep framework entry points where the framework expects them.
@@ -159,6 +168,11 @@ Keep project-specific advice in that project's docs.
   - If verification would change external state, explain the risk and ask first.
     If the target is unavailable, say what remains unverified and request a representative response or access.
 
+- Choose the smallest test that can expose the failure
+  - Favor focused unit tests for rules. Use a real disposable database for persistence and a browser for focus after a swap.
+  - Keep the everyday test command fast. Run expensive journeys separately when they cover a different risk.
+  - For UI work, try the rendered interaction at relevant sizes. Check the actual containing box before adjusting alignment.
+
 - Teach the contract in the test file beside the implementation
   - Show the usual input, operation, and expected result together. Keep fixture details out of the way, but leave meaningful inputs visible.
   - Keep edge cases a caller needs to understand. For an access filter, show that it returns the allowed item and omits the denied one.
@@ -175,6 +189,7 @@ Keep project-specific advice in that project's docs.
   - For example, test a filter with both a matching item and a nonmatching item.
   - Checking only that the nonmatch disappeared would also pass if the filter returned nothing.
   - If order is irrelevant, assert which items remain, not their order.
+  - When the risk justifies it, break the behavior in a disposable copy and check that the intended test catches it.
 
 - Preserve the benefit a test protects
   - Before replacing a test that no longer matches the implementation,
@@ -186,6 +201,7 @@ Keep project-specific advice in that project's docs.
 - Keep tests and docs stable under unrelated changes
   - In tests, wait for the observable outcome rather than guessing a delay.
   - Assert exact text, counts, or order only when they are part of the behavior under test.
+  - When exact content matters, control it in a fixture. Test live navigation by destination, not the current article title.
   - In docs, explain the workflow and how to run it.
   - Prefer the suite command over an inventory of test names or cases.
   - Adding a case or renaming a test should not require a README edit unless the reader's workflow changes.
@@ -196,6 +212,7 @@ Keep project-specific advice in that project's docs.
   - Fix concrete problems and preserve already-clear code.
 
 - Before finishing
+  - Scan the changed paths. Can someone tell where to start reviewing and where the next related change belongs?
   - Read the high-level call sites without opening their helpers.
   - Can you identify each operation's purpose, significant effects, and failure or fallback path?
   - Fix remaining surprises within scope.

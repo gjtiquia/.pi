@@ -70,6 +70,11 @@ Published product docs serve a different audience.
 
 ## Docs for human contributors
 
+- Create documentation when there's a reader decision the code doesn't settle.
+  - Start with the shortest working setup and everyday commands in the README. Link to deeper guidance as it earns its place.
+  - Update an existing topic before adding one. Prefer a link to working code over another copy that can drift.
+  - Keep current guidance separate from historical rationale. Leave accurate docs alone.
+
 - Organize around the reader’s purpose.
   - What do contributors usually do with this part of the project? Using it and modifying it are often different jobs.
   - Orient newcomers, distinguish one-time setup from routine use, and give space to tasks in proportion to their frequency.

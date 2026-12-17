@@ -10,6 +10,11 @@
   - Show the order of steps there so callers need not import helpers and reconstruct the sequence.
   - A single-purpose file does not need a directory or a barrel of re-exports.
 
+- Async work and failures
+  - In a new project, prefer an `Async` suffix for promise-returning helpers. Follow existing naming and framework contracts.
+  - Make expected failures explicit at the call site. Catch exceptions where you can recover, translate them or clean up.
+    Don't wrap every call just to avoid throwing.
+
 - Value defaults
   - Use `??` for defaults such as `options.timeout ?? 5000`.
   - Prefer `if` when the right-hand side performs another workflow step, such as checking access or calling `next()`.
