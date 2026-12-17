@@ -43,13 +43,9 @@ export function initCollapsibleTree(
 
     if (previous) {
         for (const dir of directories)
-            dir.ariaExpanded = String(
-                !previous.collapsed.has(dir.dataset.path!),
-            );
+            dir.ariaExpanded = String(!previous.collapsed.has(dir.value));
         visible = updateVisibility(rows);
-        const matches = rows.filter(
-            (row) => row.dataset.path === previous.path,
-        );
+        const matches = rows.filter((row) => row.value === previous.path);
         select(
             matches.find((row) => row.dataset.status === previous.status) ??
                 matches[0] ??
@@ -80,7 +76,7 @@ export function initCollapsibleTree(
         get selection(): Selection | undefined {
             if (!current) return;
             return {
-                path: current.dataset.path!,
+                path: current.value,
                 start: Number(current.dataset.start),
                 count: Number(current.dataset.count),
                 directory: current.hasAttribute("aria-expanded"),
@@ -103,6 +99,22 @@ export function initCollapsibleTree(
             select(visible[visible.indexOf(current) + delta]);
             changed();
         },
+        edge(first: boolean) {
+            select(first ? visible[0] : visible.at(-1));
+            changed();
+        },
+        left() {
+            if (!current) return;
+            if (current.ariaExpanded === "true") return toggle(current);
+            select(parent(current));
+            changed();
+        },
+        right() {
+            if (!current || !current.hasAttribute("aria-expanded")) return;
+            if (current.ariaExpanded === "false") return toggle(current);
+            select(visible[visible.indexOf(current) + 1]);
+            changed();
+        },
         fold() {
             if (!current) return;
             const folder = current.hasAttribute("aria-expanded")
@@ -121,12 +133,12 @@ export function initCollapsibleTree(
         },
         save(): TreeState {
             return {
-                path: current?.dataset.path,
+                path: current?.value,
                 status: current?.dataset.status,
                 collapsed: new Set(
                     directories
                         .filter((dir) => dir.ariaExpanded === "false")
-                        .map((dir) => dir.dataset.path!),
+                        .map((dir) => dir.value),
                 ),
                 top: root.scrollTop,
                 left: root.scrollLeft,

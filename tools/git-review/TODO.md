@@ -1,6 +1,15 @@
-wishlist
-- upper right action button should include side-by-side diff or no
-- should include keyboard shortcuts so... day to day i can even use this on desktop at work and dogfood and improve the tool
-- can traverse between different commits and see diffs (kinda like lazygit tab 4)
-- can pick two commits and check the diffs that way (replicating my Fork) workflow
-- can see current file structure (like how i go around nvim file tree to check overall file structure)
+# Git review wishlist
+
+- [x] Toggle side-by-side diff independently of the tree layout.
+- [x] Navigate from the keyboard for daily desktop use.
+- [x] Browse current branch history and review individual commits.
+- [x] Pick two commits on mobile or desktop and swap comparison direction.
+- [x] Explore the current working tree and open files on demand.
+
+- add docs and AGENTS.md, for repo structure and app stuff
+- update starter template (see whats generic, including code architecture and .md docs)
+- update personal coding conventions (encourage fewer decisions to make)
+- keyboard shortcuts should follow lazygit, reuse / train muscle memory
+- commit push (again, should follow lazy git keyboard shortcuts, while being mobile-first)
+    - commit often is useful so can see what file is simply moved instead of delete/add
+    - commit push with lazygit is also like a checkpoint for the next thing, is what i do on desktop anyways, so makes sense to replicate on mobile

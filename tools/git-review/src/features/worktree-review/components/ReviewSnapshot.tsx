@@ -1,6 +1,11 @@
 /** @jsxRuntime classic */
 /** @jsx Html.createElement */
 import { Html } from "@elysia/html";
+import type { ReviewScope } from "../scope";
+import { collectCommitSnapshotAsync } from "../../history/commit-snapshot";
+import { CommitRange } from "../../history/components/CommitRange";
+import { collectFilesAsync } from "../../files/files";
+import { FilePreview } from "../../files/components/FilePreview";
 import { collectSnapshotAsync } from "../snapshot";
 import { buildTree } from "../file-tree";
 import { prepareDiff } from "../diff";
@@ -11,22 +16,30 @@ import { DiffViewer } from "./DiffViewer";
 
 interface Props {
     root: string;
+    scope?: ReviewScope;
     ignoreWhitespace?: boolean;
 }
 
 export async function ReviewSnapshot({
     root,
+    scope = { kind: "changes" },
     ignoreWhitespace = false,
 }: Props) {
-    const snapshot = await collectSnapshotAsync(root, ignoreWhitespace);
+    const snapshot = await loadSnapshotAsync(root, scope, ignoreWhitespace);
     const { entries, orderedFiles } = buildTree(snapshot.files);
-    const files = orderedFiles.map(prepareDiff);
 
     return (
         <div data-js-review-navigation class="flex min-h-0 flex-1 flex-col">
+            {scope.kind === "commit" ? (
+                <CommitRange
+                    scope={scope}
+                    ignoreWhitespace={ignoreWhitespace}
+                />
+            ) : null}
             <Toolbar
+                scope={scope}
                 branch={snapshot.branch}
-                count={files.length}
+                count={orderedFiles.length}
                 ignoreWhitespace={ignoreWhitespace}
             />
             <div
@@ -39,7 +52,7 @@ export async function ReviewSnapshot({
                 data-view="split"
                 class="group flex min-h-0 flex-1"
             >
-                <FileTree entries={entries} />
+                <FileTree entries={entries} preview={scope.kind === "files"} />
                 <div
                     data-js-resizable-divider
                     role="separator"
@@ -50,9 +63,40 @@ export async function ReviewSnapshot({
                     <div class="absolute h-full w-px bg-slate-700"></div>
                     <div class="relative h-9 w-1 rounded-full bg-slate-500"></div>
                 </div>
-                <DiffViewer files={files} />
+                {scope.kind === "files" ? (
+                    <FilePreview />
+                ) : (
+                    <DiffViewer
+                        files={orderedFiles.map(prepareDiff)}
+                        emptyMessage={
+                            scope.kind === "commit"
+                                ? "No differences"
+                                : "Working tree clean"
+                        }
+                    />
+                )}
             </main>
             <NavigationBar />
         </div>
     );
+}
+
+function loadSnapshotAsync(
+    root: string,
+    scope: ReviewScope,
+    ignoreWhitespace: boolean,
+) {
+    switch (scope.kind) {
+        case "files":
+            return collectFilesAsync(root);
+        case "commit":
+            return collectCommitSnapshotAsync(
+                root,
+                scope.target,
+                scope.base,
+                ignoreWhitespace,
+            );
+        case "changes":
+            return collectSnapshotAsync(root, ignoreWhitespace);
+    }
 }

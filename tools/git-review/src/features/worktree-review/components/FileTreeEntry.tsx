@@ -9,11 +9,22 @@ function statusColor(status: string) {
     return "text-amber-300";
 }
 
-export function FileTreeEntry({ entry }: { entry: TreeEntry }) {
+export function FileTreeEntry({
+    entry,
+    preview,
+}: {
+    entry: TreeEntry;
+    preview: boolean;
+}) {
     return (
         <button
             data-js-collapsible-tree-entry
-            data-path={Html.escapeHtml(entry.path)}
+            hx-get={preview ? "/fragments/files/content" : undefined}
+            hx-trigger={preview ? "preview" : undefined}
+            hx-target={preview ? "#file-content" : undefined}
+            hx-sync={preview ? "#file-content:replace" : undefined}
+            name={preview ? "path" : undefined}
+            value={Html.escapeHtml(entry.path)}
             data-parent={entry.parent}
             data-start={entry.start}
             data-count={entry.count}

@@ -1,3 +1,4 @@
+import { initFilePreview } from "../../files/scripts/file-preview";
 import { initCollapsibleTree, type TreeState } from "./collapsible-tree";
 import { initDiffViewer, type ReadingPosition } from "./diff-viewer";
 import { initResizableDivider } from "./resizable-divider";
@@ -38,12 +39,24 @@ export function initReviewNavigation(
         root.querySelector("[data-js-resizable-divider]")!,
         panes,
     );
-    const tree = initCollapsibleTree(
-        root.querySelector("[data-js-collapsible-tree]")!,
-        updateSelection,
-        previous?.tree,
+    const treeRoot = root.querySelector<HTMLElement>(
+        "[data-js-collapsible-tree]",
+    )!;
+    const tree = initCollapsibleTree(treeRoot, updateSelection, previous?.tree);
+    const diffRoot = root.querySelector<HTMLElement>("[data-js-diff-viewer]");
+    const diff = diffRoot ? initDiffViewer(diffRoot) : undefined;
+    const viewer =
+        diff ??
+        initFilePreview(
+            root.querySelector("[data-js-file-preview]")!,
+            treeRoot,
+        );
+    const side = root.querySelector<HTMLButtonElement>(
+        "[data-js-review-navigation-side]",
     );
-    const viewer = initDiffViewer(root.querySelector("[data-js-diff-viewer]")!);
+    const content = root.querySelector<HTMLElement>(
+        "[data-js-diff-viewer-patch],[data-js-file-preview-content]",
+    )!;
     let revealSelection = false;
 
     function updateSelection() {
@@ -52,7 +65,7 @@ export function initReviewNavigation(
         fold.disabled = !tree.canFold;
         revealSelection = panes.dataset.view === "diff";
         if (!revealSelection) tree.reveal();
-        viewer.show(tree.selection);
+        if (panes.dataset.view !== "tree") viewer.show(tree.selection);
     }
 
     prev.onclick = () => tree.move(-1);
@@ -71,6 +84,7 @@ export function initReviewNavigation(
             button.ariaPressed = String(
                 button.dataset.jsReviewNavigationView === view,
             );
+        if (view !== "tree") viewer.show(tree.selection);
         if (view !== "diff" && revealSelection) {
             tree.reveal();
             revealSelection = false;
@@ -84,17 +98,56 @@ export function initReviewNavigation(
         viewer.setWrap(enabled);
         wrap.ariaPressed = String(enabled);
     }
-    setWrap(localStorage.getItem("wrap") !== "false");
     wrap.onclick = () => {
         setWrap(wrap.ariaPressed !== "true");
         localStorage.setItem("wrap", wrap.ariaPressed!);
     };
 
+    function setSideBySide(enabled: boolean) {
+        if (!side || !diff) return;
+        diff.setSideBySide(enabled);
+        side.ariaPressed = String(enabled);
+    }
+    if (side)
+        side.onclick = () => {
+            setSideBySide(side.ariaPressed !== "true");
+            localStorage.setItem("side-by-side", side.ariaPressed!);
+        };
+
+    function applyPreferences() {
+        setWrap(localStorage.getItem("wrap") !== "false");
+        setSideBySide(localStorage.getItem("side-by-side") === "true");
+    }
+
+    applyPreferences();
     selectView(panes.dataset.view);
     updateSelection();
     if (previous) viewer.restore(previous.reading);
 
+    const shortcuts: Record<string, () => void> = {
+        j: () => tree.move(1),
+        k: () => tree.move(-1),
+        h: tree.left,
+        l: tree.right,
+        gg: () => tree.edge(true),
+        G: () => tree.edge(false),
+        Enter: () => {
+            if (tree.selection?.directory) tree.fold();
+            else if (tree.selection) selectView("diff");
+        },
+        Escape: () => selectView("split"),
+        "Ctrl+d": () => content.scrollBy(0, content.clientHeight / 2),
+        "Ctrl+u": () => content.scrollBy(0, -content.clientHeight / 2),
+        s: () => side?.click(),
+        w: () => wrap.click(),
+    };
     return {
+        applyPreferences,
+        handleKey(key: string) {
+            if (!Object.hasOwn(shortcuts, key)) return false;
+            shortcuts[key]();
+            return true;
+        },
         save(): ReviewState {
             return {
                 tree: tree.save(),

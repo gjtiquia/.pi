@@ -57,12 +57,14 @@ test("the root URL serves changes and keeps repository markup inert across refre
             expect(html).toContain("data-js-review-refresh ");
             await writeFile(join(root, "markup"), source + " changed");
             const refreshed = await (
-                await fetch(base + "/snapshot?ignore=1")
+                await fetch(base + "/fragments/changes/snapshot?ignore=1")
             ).text();
             expect(refreshed).not.toContain("<html");
             expect(refreshed).not.toContain(source);
             expect(refreshed).toContain("data-js-review-navigation");
-            expect(refreshed).toContain('hx-get="/snapshot?ignore=1"');
+            expect(refreshed).toContain(
+                'hx-get="/fragments/changes/snapshot?ignore=1"',
+            );
             expect(refreshed).toContain("+&lt;/script&gt;&lt;button");
             expect(refreshed).toContain("changed</span>");
             expect(refreshed).toContain("data-js-collapsible-tree-entry");

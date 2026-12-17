@@ -3,7 +3,7 @@ import { html } from "@elysia/html";
 import { staticPlugin } from "@elysia/static";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { createRouter } from "./router";
+import router from "./router";
 
 // The process runs in the reviewed worktree, not the tool directory.
 const assets = join(import.meta.dir, "pages/public");
@@ -38,7 +38,7 @@ export function startServer(root: string, hostname: string) {
         )
         .use(publicFiles)
         .use(html())
-        .use(createRouter(root))
+        .use(router(root))
         .listen({ hostname, port: 0, idleTimeout: 120 });
     return app.server!;
 }

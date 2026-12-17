@@ -1,4 +1,10 @@
-import type { FileDiff, DiffSection } from "../diff";
+import {
+    alignDiffBlocks,
+    blockKinds,
+    type Block,
+    type FileDiff,
+    type DiffSection,
+} from "../diff";
 import type { Selection } from "./collapsible-tree";
 
 export interface ReadingPosition {
@@ -19,39 +25,102 @@ export function initDiffViewer(root: HTMLElement) {
     const files: FileDiff[] = JSON.parse(data.textContent!);
     data.remove();
 
-    const sectionTemplate = root.querySelector<HTMLTemplateElement>(
-        "template[data-js-diff-viewer-section]",
-    )!;
+    const sectionTemplate = getTemplate("[data-js-diff-viewer-section]");
+    const splitTemplate = getTemplate("[data-js-diff-viewer-split]");
+    const splitSectionTemplate = getTemplate(
+        "[data-js-diff-viewer-split-section]",
+    );
+    const splitRowTemplate = getTemplate("[data-js-diff-viewer-split-row]");
     const blockTemplates = new Map(
-        Array.from(
-            root.querySelectorAll<HTMLTemplateElement>(
-                "template[data-js-diff-viewer-block]",
-            ),
-            (template) => [template.dataset.jsDiffViewerBlock, template],
-        ),
+        blockKinds.map((kind) => [
+            kind,
+            getTemplate(`[data-js-diff-viewer-block=${kind}]`),
+        ]),
+    );
+    const splitBlockTemplates = new Map(
+        blockKinds.map((kind) => [
+            kind,
+            getTemplate(`[data-js-diff-viewer-split-block=${kind}]`),
+        ]),
     );
 
-    // Template instances are passive: populate the slots, no listeners to attach.
+    // The server already rendered the first file in unified mode.
+    let isSideBySide = false;
+    let active: Selection | undefined = files.length
+        ? { path: files[0]!.path, start: 0, count: 1, directory: false }
+        : undefined;
+
+    function getTemplate(selector: string) {
+        return root.querySelector<HTMLTemplateElement>(`template${selector}`)!;
+    }
+
+    function cloneTemplate(template: HTMLTemplateElement) {
+        return template.content.cloneNode(true) as DocumentFragment;
+    }
+
+    function createBlock(block: Block) {
+        const templates = isSideBySide ? splitBlockTemplates : blockTemplates;
+        const element = templates
+            .get(block.kind)!
+            .content.firstElementChild!.cloneNode(true);
+        element.textContent = block.text;
+        return element;
+    }
+
     function createSection(heading: string, section: DiffSection) {
-        const content = sectionTemplate.content.cloneNode(
-            true,
-        ) as DocumentFragment;
+        const content = cloneTemplate(
+            isSideBySide ? splitSectionTemplate : sectionTemplate,
+        );
         content.querySelector("[data-js-diff-viewer-heading]")!.textContent =
             heading;
         const lines = content.querySelector("[data-js-diff-viewer-lines]")!;
-        for (const block of section.blocks) {
-            const template = blockTemplates.get(block.kind)!;
-            const element = template.content.firstElementChild!.cloneNode(true);
-            element.textContent = block.text;
-            lines.append(element);
+        if (!isSideBySide) {
+            for (const block of section.blocks)
+                lines.append(createBlock(block));
+            return content;
+        }
+
+        for (const row of alignDiffBlocks(section.blocks)) {
+            if (row.kind === "wide") {
+                lines.append(createBlock(row.block));
+                continue;
+            }
+
+            const pair = cloneTemplate(splitRowTemplate);
+            if (row.before)
+                pair.querySelector("[data-js-diff-viewer-before]")!.append(
+                    createBlock(row.before),
+                );
+            if (row.after)
+                pair.querySelector("[data-js-diff-viewer-after]")!.append(
+                    createBlock(row.after),
+                );
+            lines.append(pair);
         }
         return content;
     }
 
-    // The server already rendered the first file.
-    let active: Selection | undefined = files.length
-        ? { path: files[0]!.path, start: 0, count: 1, directory: false }
-        : undefined;
+    function renderPatch(selection: Selection) {
+        // One vertical scroller and one grid row per pair keep wrapped lines aligned.
+        const content = isSideBySide
+            ? cloneTemplate(splitTemplate)
+            : document.createDocumentFragment();
+        const sections = isSideBySide
+            ? content.querySelector("[data-js-diff-viewer-split-sections]")!
+            : content;
+        for (const file of files.slice(
+            selection.start,
+            selection.start + selection.count,
+        )) {
+            for (const section of file.sections) {
+                const heading = selection.directory
+                    ? file.path + " · " + section.label
+                    : section.label;
+                sections.append(createSection(heading, section));
+            }
+        }
+        patch.replaceChildren(content);
+    }
 
     return {
         show(selection?: Selection) {
@@ -59,29 +128,28 @@ export function initDiffViewer(root: HTMLElement) {
                 !selection ||
                 (active?.start === selection.start &&
                     active.path === selection.path &&
+                    active.count === selection.count &&
                     active.directory === selection.directory)
             )
                 return;
             active = selection;
             path.textContent = selection.path;
             path.scrollTop = 0;
-            const content = document.createDocumentFragment();
-            for (const file of files.slice(
-                selection.start,
-                selection.start + selection.count,
-            )) {
-                for (const section of file.sections) {
-                    const heading = selection.directory
-                        ? file.path + " · " + section.label
-                        : section.label;
-                    content.append(createSection(heading, section));
-                }
-            }
-            patch.replaceChildren(content);
+            renderPatch(selection);
             patch.scrollTo(0, 0);
         },
         setWrap(enabled: boolean) {
             patch.dataset.wrap = String(enabled);
+        },
+        setSideBySide(enabled: boolean) {
+            if (isSideBySide === enabled) return;
+
+            isSideBySide = enabled;
+            if (!active) return;
+
+            const top = patch.scrollTop;
+            renderPatch(active);
+            patch.scrollTo(0, top);
         },
         save(): ReadingPosition {
             return {

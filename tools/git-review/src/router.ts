@@ -1,9 +1,9 @@
 import { Elysia } from "elysia";
 import * as home from "./routes/index";
-import * as snapshot from "./routes/snapshot";
+import fragments from "./routes/fragments/_router";
 
-export function createRouter(root: string) {
+export default function router(root: string) {
     return new Elysia()
         .get("/", () => home.GET(root))
-        .get("/snapshot", ({ query }) => snapshot.GET(root, query.ignore));
+        .group("/fragments", (app) => app.use(fragments(root)));
 }
