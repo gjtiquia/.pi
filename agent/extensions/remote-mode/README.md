@@ -87,6 +87,7 @@ Mattermost replies beginning with a recognized `!` command are handled directly,
 !diff all                     (one diff per changed file; large diffs use numbered replies)
 !review / !review help         (usage)
 !review start                  (start or reuse this worktree's browser review)
+!review status                 (show the current URL without starting a server)
 !review stop                   (stop this worktree's browser review)
 !git <args>                   (run Git in Pi's working directory; unrestricted)
 !$ <command> / !shell <command> (run a shell command in Pi's working directory; unrestricted)
@@ -123,10 +124,12 @@ Mattermost replies beginning with a recognized `!` command are handled directly,
 `!review start` posts a browser URL for the session's Git worktree. The Pi host needs Bun, Git, and a connected Tailscale client.
 [Build the review tool](../../../tools/git-review/README.md) once before starting the server.
 Open the URL from a device that can reach that host over Tailscale.
-Anyone who can reach the random port over Tailscale can read changes without a separate access token.
+Anyone who can reach the random port over Tailscale can read changes, files and history without a separate access token.
 Starting again from the same worktree (including a subdirectory) returns the same URL; linked worktrees have separate servers.
 The server stays up when Pi or remote mode exits and has no automatic timeout. Run `!review stop` in the same worktree to close it.
-In that worktree, run `bun ~/.pi/tools/git-review/scripts/review-server/index.ts start` or use `stop` instead.
+In Pi's terminal, use `/review` or `/review start` even when remote mode is off.
+Use `/review status`, `/review stop` or `/review help` for the same actions as in Mattermost.
+The CLI accepts `start`, `status` or `stop`: `bun ~/.pi/tools/git-review/scripts/review-server/index.ts status`.
 These commands are local to this extension; the copyable `shared/` catalog does not depend on the Git review tool.
 
 `!git` invokes the Git executable directly with shell-style quoted arguments, without a shell or model turn. Git aliases and hooks still run normally. Bare `!git` shows usage. Output (up to 64 KB), errors, and the exit status are posted to the thread; commands time out after two minutes. Interactive prompts and pagers are disabled.

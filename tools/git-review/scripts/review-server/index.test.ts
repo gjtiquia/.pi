@@ -95,6 +95,9 @@ test("a detached server is reused by canonical worktree, not by repository", asy
     const { root, nested, alias, linked, runAsync, cleanupAsync } =
         await fixtureAsync();
     try {
+        const stopped = await runAsync("status", root);
+        expect(stopped.exitCode).toBe(0);
+        expect(stopped.stdout).toMatch(/^No Git review server/);
         const [first, concurrent] = await Promise.all([
             runAsync("start", nested),
             runAsync("start", alias),
@@ -104,6 +107,8 @@ test("a detached server is reused by canonical worktree, not by repository", asy
         expect(concurrent).toEqual(first);
         expect(await runAsync("start", root)).toEqual(first);
 
+        expect(await runAsync("status", alias)).toEqual(first);
+        expect(await runAsync("status", linked)).toEqual(stopped);
         const other = await runAsync("start", linked);
         expect(other.exitCode).toBe(0);
         expect(new URL(other.stdout).port).not.toBe(new URL(first.stdout).port);
@@ -120,6 +125,8 @@ test("a detached server is reused by canonical worktree, not by repository", asy
 
         expect((await runAsync("stop", alias)).stdout).toMatch(/^Stopped/);
         await expect(fetch(loopbackUrl(first.stdout))).rejects.toThrow();
+        expect(await runAsync("status", nested)).toEqual(stopped);
+        expect(await runAsync("status", linked)).toEqual(other);
         expect(await runAsync("start", linked)).toEqual(other);
         expect((await runAsync("stop", nested)).stdout).toMatch(
             /^No Git review server/,

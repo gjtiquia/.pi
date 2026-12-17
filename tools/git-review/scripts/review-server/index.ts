@@ -14,22 +14,29 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 
 const USAGE =
-    "Usage: bun /absolute/path/to/git-review/scripts/review-server/index.ts start|stop";
+    "Usage: bun /absolute/path/to/git-review/scripts/review-server/index.ts start|status|stop";
 const CONTROL_TIMEOUT_MS = 5_000;
 const STARTUP_WAIT_MS = 15_000;
 const ALREADY_STOPPED = "No Git review server is running for this worktree.";
-type Action = "start" | "stop";
+type ControlRequest = "start" | "stop";
 type Startup = { url: string } | { error: string };
 
 async function mainAsync(args: string[]) {
-    if (args.length !== 1 || (args[0] !== "start" && args[0] !== "stop")) {
+    const action = args[0];
+    if (
+        args.length !== 1 ||
+        (action !== "start" && action !== "status" && action !== "stop")
+    ) {
         throw new Error(USAGE);
     }
 
-    const action = args[0];
     const root = worktreeRoot();
     const state = worktreeState(root);
-    const reply = await contactServer(state.socket, action);
+    // The existing "start" socket request only returns the URL. Only this CLI can launch a server.
+    const reply = await contactServer(
+        state.socket,
+        action === "stop" ? "stop" : "start",
+    );
     if (reply !== undefined) {
         console.log(reply);
         return;
@@ -258,7 +265,7 @@ async function listenForControlAsync(
 
 function contactServer(
     path: string,
-    action: Action,
+    action: ControlRequest,
 ): Promise<string | undefined> {
     return new Promise((resolve, reject) => {
         const socket = createConnection(path, () => socket.end(action));

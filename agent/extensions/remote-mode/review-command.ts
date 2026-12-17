@@ -5,15 +5,32 @@ import type { CommandDefinition } from "./shared/index.js";
 
 const execFileAsync = promisify(execFile);
 const reviewCli = fileURLToPath(new URL("../../../tools/git-review/scripts/review-server/index.ts", import.meta.url));
-type ReviewAction = "start" | "stop";
+const descriptions = {
+	start: "start or reuse a browser review for this Git worktree",
+	status: "show the current review URL without starting a server",
+	stop: "stop the browser review for this Git worktree",
+};
+type ReviewAction = keyof typeof descriptions;
+
+export async function runTuiReview(args: string, cwd: string, run = runReview): Promise<string> {
+	const action = args.trim() || "start";
+	if (action === "start" || action === "status" || action === "stop") return run(action, cwd);
+	return [
+		"/review or /review start — " + descriptions.start,
+		"/review status — " + descriptions.status,
+		"/review stop — " + descriptions.stop,
+		"/review help — usage",
+	].join("\n");
+}
 
 export function reviewCommand(cwd: string, run = runReview): CommandDefinition {
 	return {
 		name: "review",
 		usage: ["!review / !review help — usage"],
 		actions: {
-			start: { args: "none", description: "open a browser review for this Git worktree", run: () => run("start", cwd) },
-			stop: { args: "none", description: "stop the browser review for this Git worktree", run: () => run("stop", cwd) },
+			start: { args: "none", description: descriptions.start, run: () => run("start", cwd) },
+			status: { args: "none", description: descriptions.status, run: () => run("status", cwd) },
+			stop: { args: "none", description: descriptions.stop, run: () => run("stop", cwd) },
 		},
 	};
 }

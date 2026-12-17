@@ -13,7 +13,11 @@ bun run build
 
 ## Review a worktree
 
-Send `!review start` in Mattermost remote mode, or run the CLI from anywhere in the target worktree:
+Use `/review` in the Pi terminal or `!review start` in Mattermost. Bare `!review` shows help.
+Both commands accept `start`, `status`, `stop` and `help`.
+Use `status` to retrieve the URL without starting a server.
+
+The CLI accepts `start`, `status` or `stop` from anywhere in the target worktree:
 
 ```bash
 bun ~/.pi/tools/git-review/scripts/review-server/index.ts start

@@ -12,7 +12,7 @@ import {
 	type FormattedActivityUpdate,
 } from "./shared/activity/status-tracker.js";
 import { ActivityPostBuffer } from "./shared/activity/post-buffer.js";
-import { reviewCommand } from "./review-command.js";
+import { reviewCommand, runTuiReview } from "./review-command.js";
 import { closeCurrentTmuxWindow, launchOneShotTmuxWindow, launchRemoteTmuxWindow } from "./tmux-windows.js";
 import { loadMattermostEnv, readMattermostConfig } from "../../mattermost/config.js";
 
@@ -855,6 +855,17 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		ctx.ui.notify("Remote mode disabled", "info");
 		return cardUpdated;
 	}
+
+	pi.registerCommand("review", {
+		description: "Start or reuse Git review for this worktree (start, status, stop, help)",
+		getArgumentCompletions: (prefix) => {
+			const matches = ["start", "status", "stop", "help"].filter(action => action.startsWith(prefix));
+			return matches.length ? matches.map(value => ({ value, label: value })) : null;
+		},
+		handler: async (args, ctx) => {
+			ctx.ui.notify(await runTuiReview(args, ctx.cwd), "info");
+		},
+	});
 
 	pi.registerCommand("remote-reload", {
 		description: "Reload Pi resources for a Mattermost request",
