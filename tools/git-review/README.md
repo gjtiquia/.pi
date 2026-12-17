@@ -63,4 +63,7 @@ Inspect any marked omissions, truncated patches or binary changes separately bef
 ## Development
 
 Run `bun run build` to typecheck and regenerate the browser assets, then `bun test`.
-Restart the server after making changes.
+After rebuilding, run `/review stop` then `/review start` from the target worktree and open the new URL.
+Starting alone reuses the running server.
+
+See the [engineering guide](docs/README.md) for code examples, review constraints and design decisions.

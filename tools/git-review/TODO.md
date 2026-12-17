@@ -5,8 +5,8 @@
 - [x] Browse current branch history and review individual commits.
 - [x] Pick two commits on mobile or desktop and swap comparison direction.
 - [x] Explore the current working tree and open files on demand.
+- [x] Document the app and repository structure and add AGENTS.md.
 
-- add docs and AGENTS.md, for repo structure and app stuff
 - update starter template (see whats generic, including code architecture and .md docs)
 - update personal coding conventions (encourage fewer decisions to make)
 - keyboard shortcuts should follow lazygit, reuse / train muscle memory
