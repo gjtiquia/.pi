@@ -4,7 +4,7 @@ description: Build and sharpen a project's domain model. Use when discussing cod
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills
-  upstream-commit: 24fe0ef7737efae15c87225755e9f6f5965e4888
+  upstream-commit: 6634aff3416b6cd9cc6ac825ab68349096ff35eb
   upstream-path: skills/engineering/domain-modeling
   adaptation: Pi-compatible matt-* naming
 ---
@@ -17,7 +17,7 @@ Before discovering or updating domain docs, read [GLOSSARY-COMPATIBILITY.md](GLO
 
 ## File structure
 
-Most repos have a single context:
+Most repos have a single [bounded context](https://martinfowler.com/bliki/BoundedContext.html), in the DDD sense:
 
 ```
 /

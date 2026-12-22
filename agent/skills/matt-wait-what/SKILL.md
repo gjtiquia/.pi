@@ -5,7 +5,7 @@ disable-model-invocation: true
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills
-  upstream-commit: 24fe0ef7737efae15c87225755e9f6f5965e4888
+  upstream-commit: 6634aff3416b6cd9cc6ac825ab68349096ff35eb
   upstream-path: skills/productivity/wait-what
   adaptation: Pi-compatible matt-* naming
 ---

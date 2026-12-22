@@ -4,7 +4,7 @@ description: Shared vocabulary for designing deep modules. Use when the user wan
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills
-  upstream-commit: 24fe0ef7737efae15c87225755e9f6f5965e4888
+  upstream-commit: 6634aff3416b6cd9cc6ac825ab68349096ff35eb
   upstream-path: skills/engineering/codebase-design
   adaptation: Pi-compatible matt-* naming
 ---

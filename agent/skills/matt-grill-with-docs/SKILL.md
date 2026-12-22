@@ -5,7 +5,7 @@ disable-model-invocation: true
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills
-  upstream-commit: c55ee46073ed923f86ce59a5eb3b6d895095d1b7
+  upstream-commit: 6634aff3416b6cd9cc6ac825ab68349096ff35eb
   upstream-path: skills/engineering/grill-with-docs
   adaptation: Pi-compatible matt-* naming
 ---

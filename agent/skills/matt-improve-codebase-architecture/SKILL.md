@@ -5,7 +5,7 @@ disable-model-invocation: true
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills
-  upstream-commit: 24fe0ef7737efae15c87225755e9f6f5965e4888
+  upstream-commit: 6634aff3416b6cd9cc6ac825ab68349096ff35eb
   upstream-path: skills/engineering/improve-codebase-architecture
   adaptation: Pi-compatible matt-* naming
 ---
@@ -30,7 +30,7 @@ This command is _informed_ by the project's domain model and built on a shared d
 
 First read [the glossary discovery policy](../matt-domain-modeling/GLOSSARY-COMPATIBILITY.md), the resolved glossary, and any ADRs in the area you're touching. Use the resolved glossary for the domain-language updates below, including legacy fallback.
 
-Then spawn a sub-agent to walk the codebase. Don't follow rigid heuristics; explore organically and note where you experience friction:
+Then spawn a sub-agent with a fresh context window to walk the codebase. Don't follow rigid heuristics; explore organically and note where you experience friction:
 
 - Where does understanding one concept require bouncing between many small modules?
 - Where are modules **shallow**, with an interface nearly as complex as the implementation?
@@ -67,9 +67,9 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 ### 3. Grilling loop
 
-Once the user picks a candidate, load and follow the `matt-grilling` skill to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+Once the user picks a candidate, load and follow `matt-grilling` and `matt-domain-modeling` to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
-Side effects happen inline as decisions crystallize; load and follow the `matt-domain-modeling` skill to keep the domain model current as you go:
+Side effects happen inline as decisions crystallize:
 
 - **Naming a deepened module after a concept not in `GLOSSARY.md`?** Add the term to `GLOSSARY.md`. Create the file lazily if it doesn't exist.
 - **Sharpening a fuzzy term during the conversation?** Update `GLOSSARY.md` right there.

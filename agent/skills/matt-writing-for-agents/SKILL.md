@@ -4,7 +4,7 @@ description: Writing documents for agents. Use when creating or editing skills, 
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills
-  upstream-commit: d81f3a183412e71a5b1e84ca21bc1a35eea03a60
+  upstream-commit: 6634aff3416b6cd9cc6ac825ab68349096ff35eb
   upstream-path: skills/productivity/writing-for-agents
   adaptation: Pi-compatible matt-* naming and skill loading
 ---

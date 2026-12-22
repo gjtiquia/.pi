@@ -4,7 +4,7 @@ description: Grill the user relentlessly about a plan, decision, or idea. Use wh
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills
-  upstream-commit: c55ee46073ed923f86ce59a5eb3b6d895095d1b7
+  upstream-commit: 6634aff3416b6cd9cc6ac825ab68349096ff35eb
   upstream-path: skills/productivity/grilling
   adaptation: Pi-compatible matt-* naming
 ---
@@ -27,8 +27,10 @@ Format a round like so:
 ➡️ <your recommended answer>
 ```
 
+Word each question so "yes" accepts your recommended answer.
+
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
 
-Finding _facts_ is your job, never the user's. For environment facts (filesystem, tools, etc.), dispatch Pi `subagent` lookups in parallel where independent and await their results before presenting the round. Ask the user for decisions, not findable facts: ask independent frontier decisions in the same round, and hold dependent decisions until their prerequisites are known. The _decisions_ are the user's: put each to them and wait.
+Finding _facts_ is your job, never the user's. For environment facts (filesystem, tools, etc.), dispatch independent Pi `subagent` lookups in parallel with fresh contexts and await their results before presenting the round. Ask the user for decisions, not findable facts: ask independent frontier decisions in the same round, and hold dependent decisions until their prerequisites are known. The _decisions_ are the user's: put each to them and wait.
 
-The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
+The session is done when the frontier is empty: every branch of the design tree visited, every fact looked up, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
