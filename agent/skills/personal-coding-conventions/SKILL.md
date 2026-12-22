@@ -118,6 +118,11 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
   - Prefer specific, conventional names over clever abbreviations or generic labels;
     add a short qualifier when it distinguishes neighboring concepts.
 
+- Preserve existing authorship
+  - Treat existing choices as deliberate, even when an equivalent rewrite would follow the same conventions.
+  - Preserve intermediate variables, control flow, comments, spacing, diagnostics and hints unless the task requires a change.
+  - Review removed lines against the original. Propose optional improvements separately and get agreement before applying them.
+
 - Move code before rewriting it
   - When extracting or relocating code, keep existing names and comments unless the move makes them inaccurate.
   - Leave unrelated cleanup out of the diff.
