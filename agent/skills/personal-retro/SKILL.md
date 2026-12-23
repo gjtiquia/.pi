@@ -1,7 +1,6 @@
 ---
 name: personal-retro
-description: Review a Pi session and recommend changes that would make future work easier with less intervention.
-disable-model-invocation: true
+description: When asked for a session retrospective, recommend improvements to the agent’s environment and workflow.
 ---
 
 # Personal retrospective

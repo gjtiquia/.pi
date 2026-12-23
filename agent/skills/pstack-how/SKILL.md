@@ -1,13 +1,12 @@
 ---
 name: pstack-how
-description: Explain how a subsystem works, where behavior belongs, or critique its architecture on request.
-disable-model-invocation: true
+description: Explain how a subsystem works or where behavior belongs. Critique architecture only on request.
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/poteto/plugins
   upstream-commit: 74dd2291e8e37b12fd6dc49b2acbd655c6bdaf12
   upstream-path: pstack/skills/how
-  adaptation: Explicit Pi command with local invocation and delegation rules
+  adaptation: Pi-compatible naming and local invocation rules
 ---
 
 # How

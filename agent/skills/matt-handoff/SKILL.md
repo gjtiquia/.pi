@@ -1,8 +1,7 @@
 ---
 name: matt-handoff
-description: Compact the current conversation into a handoff document for another agent to pick up.
+description: Write a handoff document when the user asks to transfer this work to another session or agent.
 argument-hint: "What will the next session be used for?"
-disable-model-invocation: true
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills

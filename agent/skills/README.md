@@ -6,9 +6,14 @@ Utility skills such as `github-cli` explain how to use a particular tool.
 
 ## Choosing what to load
 
-- Give a reusable task its own `SKILL.md`. Set `disable-model-invocation: true` for commands I want to invoke by hand.
-- Keep background reading in ordinary reference files. [Matt's workflows](matt-workflow/README.md) have no Pi commands.
-- Use `/skill:pstack-principles` to look up an engineering tradeoff. The index points to individual essays.
+- Automatic: Pi advertises the name, description and path. Keep triggers specific to work I want the agent to recognize.
+- Indexed: set `disable-model-invocation: true` and link it from [Matt](matt-index/SKILL.md) or [Pstack](pstack-index/SKILL.md).
+  Pi advertises the index. The agent can read the matching guide, or I can invoke it directly with `/skill:name`.
+- Manual: use the same flag without an index entry. I invoke `matt-grill-me` and `pstack-automate-me` myself.
+- Passive: use ordinary reference files, not `SKILL.md`. [Matt's workflows](matt-workflow/README.md) have no Pi commands.
+
+Indexes help locate a guide. They don’t authorize extra work or turn advice into policy.
+For example, [Pstack principles](pstack-principles/SKILL.md) is advertised, but its individual essays are passive references.
 
 ## Adding to the cookbook
 

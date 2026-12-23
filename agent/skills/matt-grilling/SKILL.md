@@ -1,6 +1,6 @@
 ---
 name: matt-grilling
-description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
+description: Stress-test an idea or plan when the user asks to be grilled or have their thinking challenged.
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills

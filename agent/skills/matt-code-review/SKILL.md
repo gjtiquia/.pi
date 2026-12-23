@@ -1,6 +1,6 @@
 ---
 name: matt-code-review
-description: "Review changes since a fixed point along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: Review branches, PRs or work in progress against coding standards and the spec. Use for “review since X”.
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/mattpocock/skills

@@ -1,13 +1,12 @@
 ---
 name: pstack-principles
-description: Consult Poteto's engineering principles for a specific decision or retrospective. These are not personal rules.
-disable-model-invocation: true
+description: Consult engineering principles for design tradeoffs, recurring problems or retrospectives. Not personal rules.
 license: MIT (see LICENSE)
 metadata:
   upstream-repository: https://github.com/poteto/plugins
   upstream-commit: 74dd2291e8e37b12fd6dc49b2acbd655c6bdaf12
   upstream-path: pstack/skills/principle-*
-  adaptation: Explicit Pi command with local invocation and delegation rules
+  adaptation: Pi-compatible naming and local invocation rules
 ---
 
 # Engineering principles

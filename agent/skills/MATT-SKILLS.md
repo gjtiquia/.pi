@@ -5,7 +5,13 @@ Keep reusable tools such as grilling and handoff installed. Project workflows ar
 
 ## Installed skills
 
-For each installed skill, compare its `upstream-path` at its recorded `upstream-commit` with the new revision.
+[Matt index](matt-index/SKILL.md) is local. Preserve its automatic discovery and these local choices on sync:
+
+- Advertise code review, codebase design, grilling, handoff and writing for agents. Keep descriptions concise.
+- Hide individual skills linked from the index, including domain modeling, prototype, research and TDD.
+- Keep `matt-grill-me` manual and outside the index.
+
+For each upstream skill, compare its `upstream-path` at its recorded `upstream-commit` with the new revision.
 Stay close to upstream. Adapt only for Pi compatibility or an established personal preference.
 Update the commit in `SKILL.md` after applying the changes.
 Check that references still resolve before running `/reload`.
