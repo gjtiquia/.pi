@@ -15,6 +15,12 @@ Utility skills such as `github-cli` explain how to use a particular tool.
 Indexes help locate a guide. They don’t authorize extra work or turn advice into policy.
 For example, [Pstack principles](pstack-principles/SKILL.md) is advertised, but its individual essays are passive references.
 
+## Passing work on
+
+Use [personal-handoff](personal-handoff/SKILL.md) to continue in a fresh session, transfer work or leave durable guidance.
+It uses [personal-coldread](personal-coldread/SKILL.md) to test what a fresh recipient can do without the conversation.
+You can also coldread a README, spec, skill or repository on its own.
+
 ## Adding to the cookbook
 
 Start with something that happened. Use [personal-retro](personal-retro/SKILL.md) to ask what would make the next run easier.
