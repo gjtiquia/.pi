@@ -3,9 +3,9 @@
 // Edit this table to change the model or thinking level for a tier.
 export const MODEL_TIERS = {
   "openai-codex": {
-    fast: { id: "gpt-6-luna", thinkingLevel: "medium" },
+    fast: { id: "gpt-6.2-sol", thinkingLevel: "low" },
     balanced: { id: "gpt-6.2-sol", thinkingLevel: "medium" },
-    deep: { id: "gpt-6.2-sol", thinkingLevel: "high" },
+    deep: { id: "gpt-6.3-astra", thinkingLevel: "high" },
   },
   "opencode-go": {
     fast: { id: "deepseek-v4.1-flash", thinkingLevel: "medium" },
