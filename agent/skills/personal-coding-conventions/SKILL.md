@@ -15,6 +15,8 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
 
 ## References
 
+- When deciding what to share, where a dependency belongs or whether to add a layer,
+  use the relevant [design principle](references/principles/README.md). Prefer a concrete change over a pattern checklist.
 - Read [Go conventions](references/go.md) when working on Go code.
 - Read [TypeScript conventions](references/typescript.md) when working on TypeScript code.
 - Read [Unity C# conventions](references/unity-csharp.md) when working on Unity C# scripts.
@@ -45,6 +47,7 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
   - Prefer the simplest design that meets current requirements.
   - Choose straightforward control flow and concrete implementations.
   - Introduce abstraction, indirection, or configuration when it clarifies the code or satisfies a demonstrated requirement.
+  - Before adding a layer, name a decision it hides or a mistake it prevents. Check what the caller still has to know.
 
 - Configure dependencies explicitly
   - At startup, pass each constructor the typed settings it needs rather than the entire environment.
@@ -57,6 +60,8 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
 - Make recurring decisions once
   - Choose a default for the common path. Prefer an obvious neighbor to copy over another instruction about placement.
   - When a mistake recurs, look first for a clearer interface, a structural constraint or a check that would catch it.
+  - Try the check on a past mistake and on legitimate code that looks similar before making it mandatory.
+    Point the diagnostic at the next action. Keep ambiguous signals out of the pass/fail decision.
   - Keep repositories usable without personal skills. When changing setup, try it in a clean copy without local state.
 
 - Keep substantial embedded programs in their native language
@@ -80,8 +85,14 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
   - Group the behavior they call by feature, and keep small, cohesive directories flat.
   - A directory listing should show where to start, which files belong to the task, and where the next similar feature would go.
   - Keep a focused test beside its implementation when the pair is easy to spot, such as `parser.ts` and `parser.test.ts`.
+  - Apply the same standard to tooling. Name commands for the job they do and give independently changed rules their own files.
+    Try removing one command. Its tests should go with it without editing an unrelated suite.
   - When feature-wide suites and fixtures obscure the implementation, group them in a feature-local `tests/` directory.
     Choose by what a reader can find at a glance, not by file count.
+
+- Test a starter by removing or replacing its examples in a disposable copy.
+  - Explicit registrations are fine. Look for unrelated tests, build settings or infrastructure that need rewriting.
+  - Keep reusable examples independent of disposable features. Test the real dependency with data the example owns.
 
 - State and resource lifetimes
   - Identify who owns retained data, when to clear it and when to stop live work. These can be separate decisions.
@@ -91,6 +102,8 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
 - [Locality of behavior](https://htmx.org/essays/locality-of-behaviour/)
   - Keep triggers, guards, and the order of operations visible where the behavior is invoked or declared.
   - For example, declare a button's action on the button rather than wiring it up by ID in another file.
+  - Count distinct consumers, not just references, before moving code into a shared directory.
+    Keep a one-off input contract with its caller. A separately testable rule can deserve a file even with one caller.
   - Keep caller-specific decisions about retries, fallbacks, and error handling next to the call they govern.
   - For example, let a fetch helper return an error and let the caller decide whether to serve cached data.
   - When distinct features produce the same kind of result, keep their purposes visible at the call site.
@@ -149,6 +162,7 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
   - Names and interfaces should expose significant mutations and I/O.
   - Distinguish helpers that return failures from orchestration that deliberately applies fallback policy.
   - A lookup-shaped name should not conceal persistent writes.
+  - Keep the original failure visible when cleanup also fails. Report a secondary failure separately when recovery is the same.
 
 - Reading flow
   - Generally put public or high-level operations before private details.

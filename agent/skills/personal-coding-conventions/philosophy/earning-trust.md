@@ -14,6 +14,20 @@ Before writing another rule, I try to name the decision I had to make twice.
 Can a name, a default, a module boundary or an automated check make it once?
 Sometimes the answer is no. Whether the product feels good in my hand is still my job.
 
+## What I'd rather see before review
+
+I like [Lauren Tan's ordering](https://x.com/poteto/status/2111133080526495985):
+start with the codebase, then static analysis, verification, prose and finally human review.
+The useful question for me is where the next person will notice the mistake.
+
+A query returned straight from a service can work perfectly. If I keep asking to see a named result,
+a diagnostic while writing the service saves us that conversation.
+An unsaved title disappearing when I delete a different row needs a different kind of feedback.
+I want someone to type into the form, delete the row and check what's still there.
+
+I don't mind an agent making the mistake along the way. I care whether it can notice and fix it before handing me the change.
+I still want to decide whether the interaction was worth building.
+
 ## Buy confidence where the failure is visible
 
 I like a pyramid of tests because I want to run the common ones constantly.
