@@ -46,6 +46,14 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
   - Choose straightforward control flow and concrete implementations.
   - Introduce abstraction, indirection, or configuration when it clarifies the code or satisfies a demonstrated requirement.
 
+- Configure dependencies explicitly
+  - At startup, pass each constructor the typed settings it needs rather than the entire environment.
+  - Design for the application call site. Let tests supply their own endpoint or directory through the same API.
+
+- Prefer native APIs
+  - Return a native file handle when callers need ordinary file operations. Add helpers for behavior the platform doesn't provide.
+  - Keep feature policy out of general infrastructure. A gallery can restrict image formats without restricting file storage.
+
 - Make recurring decisions once
   - Choose a default for the common path. Prefer an obvious neighbor to copy over another instruction about placement.
   - When a mistake recurs, look first for a clearer interface, a structural constraint or a check that would catch it.

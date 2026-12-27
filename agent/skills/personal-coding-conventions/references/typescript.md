@@ -10,6 +10,12 @@
   - Show the order of steps there so callers need not import helpers and reconstruct the sequence.
   - A single-purpose file does not need a directory or a barrel of re-exports.
 
+- Constructors and configuration
+  - Use `create` for a function that returns a new instance. Use `initialize` to prepare existing state.
+  - Read required settings with a shared helper such as `requiredEnv("API_KEY")` when configuring the dependency.
+    Reject missing or blank values and name the setting in the error, not its value.
+  - Keep optional defaults visible at the call site, e.g. `process.env.PORT ?? "3000"`.
+
 - Async work and failures
   - In a new project, prefer an `Async` suffix for promise-returning helpers. Follow existing naming and framework contracts.
   - Make expected failures explicit at the call site. Catch exceptions where you can recover, translate them or clean up.
