@@ -34,9 +34,18 @@ Stop at findings. For a short session, apply the lenses directly.
 
 Verify each finding, merge duplicates and discard one-offs. Rank by impact and likelihood of recurrence.
 
+For each finding, work down Lauren Tan’s Poteto Pyramid. Prefer the highest layer that addresses the cause at a reasonable cost.
+
+1. **Codebase:** Can better API design, architecture, defaults or refactoring prevent the mistake?
+2. **Static analysis:** Can lints, types, compilers, tests or CI catch it automatically?
+3. **Verification:** Can a tool help the agent prove the result formally or check it empirically?
+4. **Prose:** What judgment still needs guidance in rules, skills or `AGENTS.md`?
+5. **Human review:** What decision still needs a person?
+
+Before recommending prose or human review, explain why the higher layers fall short.
+
 - Already documented? Find why the guidance failed to load or influence the decision. Fix the pointer or remove friction.
-- Mechanically preventable? Prefer a better default, interface, test, automated check or tool over another instruction.
-- Project-specific? Keep it in that repository. Route recurring agent techniques to an existing skill first.
+- Project-specific? Keep it in that repository. For recurring techniques that need prose, prefer an existing skill.
   For steering changes, consult [writing for agents](../matt-writing-for-agents/SKILL.md).
 - A possible cross-project preference? Check the relevant [principle](../pstack-principles/SKILL.md) against the cookbook.
   If experience supports an idea missing from the cookbook, cite the incident and the principle, explain the tradeoff,
@@ -52,6 +61,7 @@ Stop for explicit approval before edits, new skills, tickets or external actions
 
 ## Design references
 
+For the diagram, sources and a worked example, see [Poteto Pyramid](references/poteto-pyramid.md).
 For the original environment checklist see [Matt's retro](references/matt-retro.md).
 For reviewer prompts and synthesis examples see [Poteto's reflect](references/pstack-reflect.md).
 These are source material, not workflows to execute. In particular, never file backlog items automatically.
