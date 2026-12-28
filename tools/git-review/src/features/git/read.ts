@@ -1,23 +1,22 @@
+import { tryCatchSync } from "../../lib/try-catch";
 import { spawn } from "node:child_process";
 
 export const listingBytes = 16 * 1024 * 1024;
 
 export function decodePath(bytes: Buffer): { text: string; valid: boolean } {
-    try {
-        return {
-            text: new TextDecoder("utf-8", {
-                fatal: true,
-                ignoreBOM: true,
-            }).decode(bytes),
-            valid: true,
-        };
-    } catch {
+    const { data, error } = tryCatchSync(() =>
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+            bytes,
+        ),
+    );
+    if (error) {
         const escapedBytes = Array.from(
             bytes,
             (byte) => `\\x${byte.toString(16).padStart(2, "0")}`,
         ).join("");
         return { text: escapedBytes, valid: false };
     }
+    return { text: data, valid: true };
 }
 
 type GitResult = { stdout: Buffer; truncated: boolean };

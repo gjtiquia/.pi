@@ -1,16 +1,9 @@
 /** @jsxRuntime classic */
 /** @jsx Html.createElement */
 import { Html } from "@elysia/html";
-import { listHistoryAsync, pageSize } from "../history";
+import { type HistoryPage, pageSize } from "../service";
 
-export async function CommitList({
-    root,
-    limit,
-}: {
-    root: string;
-    limit: number;
-}) {
-    const { branch, commits, hasMore } = await listHistoryAsync(root, limit);
+export function CommitList({ branch, commits, hasMore }: HistoryPage) {
     return (
         <div>
             <div class="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 text-slate-400">
@@ -63,7 +56,7 @@ export async function CommitList({
                 <button
                     class="h-12 w-full cursor-pointer text-teal-300"
                     data-js-commit-history-more
-                    hx-get={`/fragments/history?limit=${limit + pageSize}`}
+                    hx-get={`/fragments/history?limit=${commits.length + pageSize}`}
                     hx-target="#commit-list"
                 >
                     Load {pageSize} more

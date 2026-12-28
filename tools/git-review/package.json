@@ -5,6 +5,11 @@
     "scripts": {
         "start": "bun run build && bun run scripts/review-server/index.ts start",
         "stop": "bun run scripts/review-server/index.ts stop",
+        "lint": "bun scripts/verify-typescript-sources/index.ts && eslint src tests scripts eslint \"*.{ts,tsx,mts,cts}\"",
+        "inspect": "bun scripts/inspect-consumers/index.ts",
+        "check": "bun run lint && bun run build && bun test && bun run test:tools",
+        "test:tools": "bun test --path-ignore-patterns=\"\" ./eslint ./scripts/inspect-consumers ./scripts/verify-typescript-sources",
+        "test:browser": "bun run build && playwright test",
         "build": "tsc --noEmit && bun run build:tailwind && bun run build:scripts",
         "build:tailwind": "tailwindcss -i ./src/pages/input.css -o ./src/pages/public/styles.css --minify",
         "build:scripts": "bun build ./src/pages/scripts/index.ts --outdir ./src/pages/public/ && cp node_modules/htmx.org/dist/htmx.min.js src/pages/public/"
@@ -17,11 +22,17 @@
         "lucide": "^1.93.0"
     },
     "devDependencies": {
+        "@playwright/test": "1.61.0",
+        "@typescript-eslint/type-utils": "^8.77.0",
+        "@typescript-eslint/utils": "^8.77.0",
+        "eslint": "^10.17.0",
+        "jiti": "^2.7.0",
+        "typescript-eslint": "^8.77.0",
         "@tailwindcss/cli": "^4.3.3",
         "@types/bun": "^1.4.2",
         "prettier": "^3.9.6",
         "prettier-plugin-tailwindcss": "^0.8.1",
         "tailwindcss": "^4.3.3",
-        "typescript": "^5.9.3"
+        "typescript": "5.9.3"
     }
 }

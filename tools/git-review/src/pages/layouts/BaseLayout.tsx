@@ -18,7 +18,7 @@ export function BaseLayout(props: BaseLayoutProps) {
                 <script defer src="/public/htmx.min.js"></script>
                 <link rel="stylesheet" href="/public/styles.css" />
                 <script defer src="/public/index.js"></script>
-                <title>{props.title}</title>
+                <title>{Html.escapeHtml(props.title)}</title>
             </head>
             <body class="flex h-dvh flex-col overflow-hidden bg-slate-950 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] font-mono text-xs text-slate-200 scheme-dark">
                 {props.children}

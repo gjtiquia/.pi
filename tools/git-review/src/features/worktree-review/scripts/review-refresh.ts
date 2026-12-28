@@ -17,7 +17,8 @@ export function initReviewRefresh(root: HTMLElement) {
         return (event as CustomEvent).detail.ctx.target === root;
     }
     root.addEventListener("htmx:before:swap", (event) => {
-        if (isSnapshot(event)) previous = navigation?.save();
+        if (!event.defaultPrevented && isSnapshot(event))
+            previous = navigation?.save();
     });
     root.addEventListener("htmx:after:swap", (event) => {
         if (isSnapshot(event)) bindReview();

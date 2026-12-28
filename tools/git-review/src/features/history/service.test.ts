@@ -3,8 +3,32 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { reviewRepositoryEnv } from "../../../tests/support/review-repository";
 import { collectCommitSnapshotAsync } from "./commit-snapshot";
-import { listHistoryAsync } from "./history";
+import { listHistoryAsync } from "./service";
+
+async function commitSnapshotAsync(
+    ...args: Parameters<typeof collectCommitSnapshotAsync>
+) {
+    const { data, error } = await collectCommitSnapshotAsync(...args);
+    if (error) throw new Error(`Expected a readable commit: ${error}`);
+    return data;
+}
+
+async function historyPageAsync(root: string, limit: number) {
+    const { data, error } = await listHistoryAsync(root, limit);
+    if (error) throw new Error(error);
+    return data;
+}
+
+test("rejects invalid history limits before reading Git", async () => {
+    for (const limit of [0, 1.5, NaN, 2_147_483_647]) {
+        expect(await listHistoryAsync("not a repository", limit)).toEqual({
+            data: null,
+            error: "invalid-limit",
+        });
+    }
+});
 
 const tempDirectories: string[] = [];
 
@@ -21,7 +45,7 @@ function git(root: string, ...args: string[]) {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
         env: {
-            ...process.env,
+            ...reviewRepositoryEnv,
             GIT_AUTHOR_DATE: "2025-01-02T03:04:05+02:00",
             GIT_COMMITTER_DATE: "2025-01-02T03:04:05+02:00",
         },
@@ -54,7 +78,7 @@ function commitAll(root: string, subject: string) {
 
 test("lists an unborn branch and pages current history, with full metadata in detached HEAD", async () => {
     const root = await repositoryAsync();
-    expect(await listHistoryAsync(root, 50)).toEqual({
+    expect(await historyPageAsync(root, 50)).toEqual({
         branch: "main",
         commits: [],
         hasMore: false,
@@ -64,19 +88,19 @@ test("lists an unborn branch and pages current history, with full metadata in de
     const commits = Array.from({ length: 51 }, (_, index) =>
         commitAll(root, `Commit ${index + 1}`),
     );
-    const firstPage = await listHistoryAsync(root, 50);
+    const firstPage = await historyPageAsync(root, 50);
     expect(firstPage.branch).toBe("main");
     expect(firstPage.hasMore).toBe(true);
     expect(firstPage.commits.map(({ hash }) => hash)).toEqual(
         commits.toReversed().slice(0, 50),
     );
 
-    const expanded = await listHistoryAsync(root, 52);
+    const expanded = await historyPageAsync(root, 52);
     expect(expanded.hasMore).toBe(false);
     expect(expanded.commits.at(-1)?.hash).toBe(initial);
 
     git(root, "checkout", "--detach", initial);
-    expect(await listHistoryAsync(root, 50)).toEqual({
+    expect(await historyPageAsync(root, 50)).toEqual({
         branch: `Detached HEAD at ${initial.slice(0, 7)}`,
         commits: [
             {
@@ -103,19 +127,14 @@ test("includes both sides of a merge and defaults its diff to the first parent",
     git(root, "merge", "--no-edit", "side");
     const merge = git(root, "rev-parse", "HEAD");
 
-    const history = await listHistoryAsync(root, 50);
+    const history = await historyPageAsync(root, 50);
     expect(history.commits[0]?.hash).toBe(merge);
     expect(history.commits[0]?.parents).toEqual([main, side]);
     expect(history.commits.map(({ hash }) => hash).sort()).toEqual(
         [merge, main, side, initial].sort(),
     );
 
-    const snapshot = await collectCommitSnapshotAsync(
-        root,
-        merge,
-        undefined,
-        false,
-    );
+    const snapshot = await commitSnapshotAsync(root, merge, undefined, false);
     expect(snapshot).toEqual({
         branch: "main",
         files: [
@@ -133,8 +152,8 @@ test("includes both sides of a merge and defaults its diff to the first parent",
     });
 
     // Compare sibling commits directly, not via their merge base, and preserve direction when swapped.
-    const forward = await collectCommitSnapshotAsync(root, main, side, false);
-    const reverse = await collectCommitSnapshotAsync(root, side, main, false);
+    const forward = await commitSnapshotAsync(root, main, side, false);
+    const reverse = await commitSnapshotAsync(root, side, main, false);
     expect(forward.files.map(({ path, status }) => [path, status])).toEqual([
         ["main.txt", "A"],
         ["side.txt", "D"],
@@ -161,29 +180,19 @@ test("previews root commits independently of the index and working tree and pres
     await writeFile(join(root, "space.txt"), "working copy value\n");
     const status = git(root, "status", "--porcelain");
 
-    const baseline = await collectCommitSnapshotAsync(
-        root,
-        initial,
-        undefined,
-        false,
-    );
+    const baseline = await commitSnapshotAsync(root, initial, undefined, false);
     expect(baseline.files.map(({ status }) => status)).toEqual(["A", "A"]);
     expect(
         baseline.files.find(({ path }) => path === "space.txt")?.sections[0]
             ?.text,
     ).toContain("+some words");
-    const regular = await collectCommitSnapshotAsync(
-        root,
-        target,
-        undefined,
-        false,
-    );
+    const regular = await commitSnapshotAsync(root, target, undefined, false);
     expect(
         regular.files.find(({ path }) => path === "space.txt")?.sections[0]
             ?.text,
     ).toContain("+some  words");
 
-    const ignored = await collectCommitSnapshotAsync(
+    const ignored = await commitSnapshotAsync(
         join(root, "nested"),
         target,
         initial,
@@ -218,12 +227,7 @@ test("keeps renames with literal pathspec-like names and isolates overlapping re
     await writeFile(join(root, literal), "literal after\n");
     const target = commitAll(root, "Move files");
 
-    const snapshot = await collectCommitSnapshotAsync(
-        root,
-        target,
-        base,
-        false,
-    );
+    const snapshot = await commitSnapshotAsync(root, target, base, false);
     const files = Object.fromEntries(
         snapshot.files.map((file) => [file.path, file]),
     );
@@ -262,22 +266,22 @@ test("requires actual full commit hashes reachable from current HEAD for both co
         `${initial}^`,
         `${initial}\n`,
     ]) {
-        await expect(
-            collectCommitSnapshotAsync(root, value, undefined, false),
-        ).rejects.toThrow("full commit hashes");
-        await expect(
-            collectCommitSnapshotAsync(root, tip, value, false),
-        ).rejects.toThrow("full commit hashes");
+        expect(
+            await collectCommitSnapshotAsync(root, value, undefined, false),
+        ).toEqual({ data: null, error: "invalid-hash" });
+        expect(
+            await collectCommitSnapshotAsync(root, tip, value, false),
+        ).toEqual({ data: null, error: "invalid-hash" });
     }
-    await expect(
-        collectCommitSnapshotAsync(root, tagObject, undefined, false),
-    ).rejects.toThrow("does not identify a commit");
-    await expect(
-        collectCommitSnapshotAsync(root, outside, undefined, false),
-    ).rejects.toThrow("not reachable from HEAD");
-    await expect(
-        collectCommitSnapshotAsync(root, tip, outside, false),
-    ).rejects.toThrow("not reachable from HEAD");
+    expect(
+        await collectCommitSnapshotAsync(root, tagObject, undefined, false),
+    ).toEqual({ data: null, error: "unavailable" });
+    expect(
+        await collectCommitSnapshotAsync(root, outside, undefined, false),
+    ).toEqual({ data: null, error: "unavailable" });
+    expect(await collectCommitSnapshotAsync(root, tip, outside, false)).toEqual(
+        { data: null, error: "unavailable" },
+    );
 });
 
 test("keeps file listings after exceeding both the per-file and total byte budgets", async () => {
@@ -290,12 +294,7 @@ test("keeps file listings after exceeding both the per-file and total byte budge
     await Promise.all(names.map((name) => writeFile(join(root, name), text)));
     const commit = commitAll(root, "Large root commit");
 
-    const snapshot = await collectCommitSnapshotAsync(
-        root,
-        commit,
-        undefined,
-        false,
-    );
+    const snapshot = await commitSnapshotAsync(root, commit, undefined, false);
     expect(snapshot.files.map(({ path }) => path)).toEqual(names);
     expect(snapshot.files[0]?.sections[0]?.text).toContain(
         "[Patch truncated after 131072 bytes.]",
@@ -311,16 +310,16 @@ test("reads full SHA-256 commit hashes", async () => {
     await writeFile(join(root, "new.txt"), "SHA-256 root\n");
     const commit = commitAll(root, "Change");
 
-    expect((await listHistoryAsync(root, 50)).commits[0]?.hash).toBe(commit);
+    expect((await historyPageAsync(root, 50)).commits[0]?.hash).toBe(commit);
     expect(commit).toHaveLength(64);
-    const snapshot = await collectCommitSnapshotAsync(
-        root,
-        commit,
-        base,
-        false,
-    );
+    const snapshot = await commitSnapshotAsync(root, commit, base, false);
     expect(snapshot.files[0]?.sections[0]?.text).toContain("+SHA-256 root");
-    await expect(
-        collectCommitSnapshotAsync(root, commit.slice(0, 40), undefined, false),
-    ).rejects.toThrow("does not identify a commit");
+    expect(
+        await collectCommitSnapshotAsync(
+            root,
+            commit.slice(0, 40),
+            undefined,
+            false,
+        ),
+    ).toEqual({ data: null, error: "unavailable" });
 });

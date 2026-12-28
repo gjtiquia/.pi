@@ -1,4 +1,4 @@
-import type { Snapshot } from "./snapshot";
+import type { Snapshot } from "./model";
 
 type Section = Snapshot["files"][number]["sections"][number];
 export const blockKinds = [

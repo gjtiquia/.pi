@@ -1,4 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import {
+    fixtureGit as git,
+    initReviewRepository,
+} from "../../../tests/support/review-repository";
 import { execFileSync } from "node:child_process";
 import {
     mkdir,
@@ -11,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectFilesAsync, readFilePreviewAsync } from "./files";
+import { collectFilesAsync, readFilePreviewAsync } from "./service";
 
 const tempDirectories: string[] = [];
 
@@ -31,20 +35,8 @@ async function temporaryDirectoryAsync(): Promise<string> {
 
 async function repositoryAsync(): Promise<string> {
     const root = await temporaryDirectoryAsync();
-    git(root, "init", "--initial-branch=main");
-    git(root, "config", "user.name", "Git Review Files Test");
-    git(root, "config", "user.email", "git-review@example.test");
-    git(root, "config", "commit.gpgsign", "false");
-    git(root, "config", "core.hooksPath", "/dev/null");
-    git(root, "config", "core.autocrlf", "false");
+    initReviewRepository(root);
     return root;
-}
-
-function git(root: string, ...args: string[]): string {
-    return execFileSync("git", ["--literal-pathspecs", "-C", root, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-    });
 }
 
 function commitAll(root: string) {
@@ -114,20 +106,32 @@ test("reads current text literally for tracked and untracked paths, checking mem
     git(root, "rm", "removed-staged");
     await writeFile(join(root, "removed-staged"), "now ignored\n");
 
-    expect(await readFilePreviewAsync(join(root, "nested"), tracked)).toBe(
-        "working π\r\n",
+    expect(
+        (await readFilePreviewAsync(join(root, "nested"), tracked)).data,
+    ).toBe("working π\r\n");
+    expect((await readFilePreviewAsync(root, untracked)).data).toBe(
+        "untracked\n",
     );
-    expect(await readFilePreviewAsync(root, untracked)).toBe("untracked\n");
-    expect(await readFilePreviewAsync(root, "nested")).toContain("not found");
-    expect(await readFilePreviewAsync(root, "removed-staged")).toContain(
-        "not found",
-    );
+    expect(await readFilePreviewAsync(root, "nested")).toEqual({
+        data: null,
+        error: "not-listed",
+    });
+    expect(await readFilePreviewAsync(root, "removed-staged")).toEqual({
+        data: null,
+        error: "not-listed",
+    });
 
     await writeFile(join(root, ".gitignore"), "nested/\n");
     await unlink(join(root, tracked));
 
-    expect(await readFilePreviewAsync(root, untracked)).toContain("not found");
-    expect(await readFilePreviewAsync(root, tracked)).toContain("not found");
+    expect(await readFilePreviewAsync(root, untracked)).toEqual({
+        data: null,
+        error: "not-listed",
+    });
+    // Still in the index, but reading its working copy finds no file.
+    expect((await readFilePreviewAsync(root, tracked)).data).toContain(
+        "file not found",
+    );
 });
 
 test("rejects unsafe paths, symlinks, symlinked parents, and special files", async () => {
@@ -157,23 +161,25 @@ test("rejects unsafe paths, symlinks, symlinked parents, and special files", asy
         "outside\0-link",
         join(outside, "secret"),
     ]) {
-        expect(await readFilePreviewAsync(root, path)).toContain(
-            "invalid path",
-        );
+        expect(await readFilePreviewAsync(root, path)).toEqual({
+            data: null,
+            error: "invalid-path",
+        });
     }
-    expect(await readFilePreviewAsync(root, "tracked-link")).toContain(
+    expect((await readFilePreviewAsync(root, "tracked-link")).data).toContain(
         "Symbolic link",
     );
-    expect(await readFilePreviewAsync(root, "outside-link")).toContain(
+    expect((await readFilePreviewAsync(root, "outside-link")).data).toContain(
         "Symbolic link",
     );
-    expect(await readFilePreviewAsync(root, "original/secret")).toContain(
-        "symbolic-link parent",
-    );
-    expect(await readFilePreviewAsync(root, "outside-link/secret")).toContain(
-        "not found",
-    );
-    expect(await readFilePreviewAsync(root, "pipe")).toContain(
+    expect(
+        (await readFilePreviewAsync(root, "original/secret")).data,
+    ).toContain("symbolic-link parent");
+    expect(await readFilePreviewAsync(root, "outside-link/secret")).toEqual({
+        data: null,
+        error: "not-listed",
+    });
+    expect((await readFilePreviewAsync(root, "pipe")).data).toContain(
         "not a regular file",
     );
 });
@@ -185,12 +191,17 @@ test("describes empty, binary, non-UTF-8, and truncated files visibly", async ()
     await writeFile(join(root, "bad-utf8"), Buffer.from([0xff]));
     await writeFile(join(root, "long"), `a${"π".repeat(150_000)}end`);
 
-    expect(await readFilePreviewAsync(root, "empty")).toContain("Empty file");
-    expect(await readFilePreviewAsync(root, "binary")).toContain("Binary file");
-    expect(await readFilePreviewAsync(root, "bad-utf8")).toContain(
+    expect((await readFilePreviewAsync(root, "empty")).data).toContain(
+        "Empty file",
+    );
+    expect((await readFilePreviewAsync(root, "binary")).data).toContain(
+        "Binary file",
+    );
+    expect((await readFilePreviewAsync(root, "bad-utf8")).data).toContain(
         "Non-UTF-8 file",
     );
-    const long = await readFilePreviewAsync(root, "long");
+    const { data: long, error } = await readFilePreviewAsync(root, "long");
+    if (error) throw new Error(error);
     expect(long).toStartWith("aπ");
     expect(long).toContain("File preview truncated");
     expect(long).not.toContain("end");
@@ -232,12 +243,13 @@ test("lists a submodule as a gitlink without inspecting its dirty files", async 
         status: "  ",
         sections: [],
     });
-    expect(await readFilePreviewAsync(root, "module")).toContain(
+    expect((await readFilePreviewAsync(root, "module")).data).toContain(
         "not a regular file",
     );
-    expect(await readFilePreviewAsync(root, "module/inside")).toContain(
-        "not found",
-    );
+    expect(await readFilePreviewAsync(root, "module/inside")).toEqual({
+        data: null,
+        error: "not-listed",
+    });
     expect(await Bun.file(join(submodule, "ran-filter")).exists()).toBe(false);
 });
 
@@ -259,8 +271,11 @@ test("does not run Git clean filters for listing or file previews", async () => 
         status: " M",
         sections: [],
     });
-    expect(await readFilePreviewAsync(root, "tracked")).toBe("current copy\n");
-    expect(await readFilePreviewAsync(root, "ran-filter")).toContain(
-        "not found",
+    expect((await readFilePreviewAsync(root, "tracked")).data).toBe(
+        "current copy\n",
     );
+    expect(await readFilePreviewAsync(root, "ran-filter")).toEqual({
+        data: null,
+        error: "not-listed",
+    });
 });

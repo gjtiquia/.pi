@@ -1,14 +1,18 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startServer } from "./index";
+import {
+    initReviewRepository,
+    reviewRepositoryEnv,
+} from "../support/review-repository";
+import { startServer } from "../../src/index";
 
 test("the async home page renders from a worktree without the tool's JSX settings", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "review-jsx-"));
     try {
-        await Bun.$`git init -q ${cwd}`;
-        const page = join(import.meta.dir, "pages/HomePage.tsx");
+        initReviewRepository(cwd);
+        const page = join(import.meta.dir, "../../src/pages/HomePage.tsx");
         const result = Bun.spawnSync(
             [
                 process.execPath,
@@ -19,7 +23,7 @@ test("the async home page renders from a worktree without the tool's JSX setting
                 `import { HomePage } from ${JSON.stringify(page)};
  console.log(await HomePage({root:process.cwd()}));`,
             ],
-            { cwd },
+            { cwd, env: reviewRepositoryEnv },
         );
         expect(result.stderr.toString()).toBe("");
         expect(result.exitCode).toBe(0);
@@ -30,9 +34,11 @@ test("the async home page renders from a worktree without the tool's JSX setting
 });
 
 test("the root URL serves changes and keeps repository markup inert across refresh", async () => {
-    const root = await mkdtemp(join(tmpdir(), "review-web-"));
+    const parent = await mkdtemp(join(tmpdir(), "review-web-"));
+    const root = join(parent, "repo <button> & friends");
     try {
-        await Bun.$`git init -q ${root}`;
+        await mkdir(root);
+        initReviewRepository(root);
         const source = "</script><button hx-get='oops'> &amp;";
         await writeFile(join(root, "markup"), source);
         const server = startServer(root, "127.0.0.1");
@@ -43,6 +49,11 @@ test("the root URL serves changes and keeps repository markup inert across refre
             expect(page.headers.get("cache-control")).toBe("no-store");
             const html = await page.text();
             expect(html).toContain("markup");
+            expect(html).toContain(
+                "<title>repo &lt;button&gt; &amp; friends · Git review</title>",
+            );
+            expect(html).not.toContain("repo <button>");
+            expect(html).not.toContain(parent);
             expect(html).toStartWith("<!doctype html>");
             for (const asset of ["styles.css", "index.js", "htmx.min.js"]) {
                 expect(html).toContain("/public/" + asset);
@@ -72,6 +83,6 @@ test("the root URL serves changes and keeps repository markup inert across refre
             await server.stop(true);
         }
     } finally {
-        await rm(root, { recursive: true, force: true });
+        await rm(parent, { recursive: true, force: true });
     }
 });

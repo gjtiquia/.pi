@@ -2,11 +2,9 @@
 /** @jsx Html.createElement */
 import { Html } from "@elysia/html";
 import type { ReviewScope } from "../scope";
-import { collectCommitSnapshotAsync } from "../../history/commit-snapshot";
+import type { Snapshot } from "../model";
 import { CommitRange } from "../../history/components/CommitRange";
-import { collectFilesAsync } from "../../files/files";
 import { FilePreview } from "../../files/components/FilePreview";
-import { collectSnapshotAsync } from "../snapshot";
 import { buildTree } from "../file-tree";
 import { prepareDiff } from "../diff";
 import { Toolbar } from "./Toolbar";
@@ -15,17 +13,16 @@ import { FileTree } from "./FileTree";
 import { DiffViewer } from "./DiffViewer";
 
 interface Props {
-    root: string;
+    snapshot: Snapshot;
     scope?: ReviewScope;
     ignoreWhitespace?: boolean;
 }
 
-export async function ReviewSnapshot({
-    root,
+export function ReviewSnapshot({
+    snapshot,
     scope = { kind: "changes" },
     ignoreWhitespace = false,
 }: Props) {
-    const snapshot = await loadSnapshotAsync(root, scope, ignoreWhitespace);
     const { entries, orderedFiles } = buildTree(snapshot.files);
 
     return (
@@ -79,24 +76,4 @@ export async function ReviewSnapshot({
             <NavigationBar />
         </div>
     );
-}
-
-function loadSnapshotAsync(
-    root: string,
-    scope: ReviewScope,
-    ignoreWhitespace: boolean,
-) {
-    switch (scope.kind) {
-        case "files":
-            return collectFilesAsync(root);
-        case "commit":
-            return collectCommitSnapshotAsync(
-                root,
-                scope.target,
-                scope.base,
-                ignoreWhitespace,
-            );
-        case "changes":
-            return collectSnapshotAsync(root, ignoreWhitespace);
-    }
 }

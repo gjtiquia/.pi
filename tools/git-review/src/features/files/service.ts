@@ -1,3 +1,4 @@
+import type { Result } from "../../lib/try-catch";
 import { isAbsolute } from "node:path";
 import {
     runGitAsync,
@@ -7,7 +8,7 @@ import {
 } from "../git/read";
 import { readWorktreeStatusAsync, resolveWorktreeAsync } from "../git/worktree";
 import { previewRegularFileAsync } from "../git/preview";
-import type { Snapshot } from "../worktree-review/snapshot";
+import type { Snapshot } from "../worktree-review/model";
 
 export async function collectFilesAsync(root: string): Promise<Snapshot> {
     const worktree = await resolveWorktreeAsync(root);
@@ -45,28 +46,24 @@ export async function collectFilesAsync(root: string): Promise<Snapshot> {
 export async function readFilePreviewAsync(
     root: string,
     path: string,
-): Promise<string> {
-    if (!isSafeWorktreePath(path)) return "Preview unavailable: invalid path.";
+): Promise<Result<string, "invalid-path" | "not-listed">> {
+    if (!isSafeWorktreePath(path)) return { data: null, error: "invalid-path" };
 
-    try {
-        const worktree = await resolveWorktreeAsync(root);
-        const members = await readPathsAsync(worktree, [
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-            path,
-        ]);
-        // A literal Git pathspec can still match a directory's descendants.
-        const requestedPath = Buffer.from(path);
-        if (!members.some((member) => member.equals(requestedPath)))
-            return "Preview unavailable: file not found among repository files.";
+    const worktree = await resolveWorktreeAsync(root);
+    const members = await readPathsAsync(worktree, [
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        path,
+    ]);
+    // A literal Git pathspec can still match a directory's descendants.
+    const requestedPath = Buffer.from(path);
+    if (!members.some((member) => member.equals(requestedPath)))
+        return { data: null, error: "not-listed" };
 
-        const preview = await previewRegularFileAsync(worktree, path);
-        return preview.text;
-    } catch {
-        return "Preview unavailable: could not verify or read the repository file.";
-    }
+    const preview = await previewRegularFileAsync(worktree, path);
+    return { data: preview.text, error: null };
 }
 
 function isSafeWorktreePath(path: string): boolean {

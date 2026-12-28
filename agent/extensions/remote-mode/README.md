@@ -129,8 +129,18 @@ Starting again from the same worktree (including a subdirectory) returns the sam
 The server stays up when Pi or remote mode exits and has no automatic timeout. Run `!review stop` in the same worktree to close it.
 In Pi's terminal, use `/review` or `/review start` even when remote mode is off.
 Use `/review status`, `/review stop` or `/review help` for the same actions as in Mattermost.
-The CLI accepts `start`, `status` or `stop`: `bun ~/.pi/tools/git-review/scripts/review-server/index.ts status`.
+See the [standalone CLI](../../../tools/git-review/README.md#review-a-worktree) for use outside Pi.
 These commands are local to this extension; the copyable `shared/` catalog does not depend on the Git review tool.
+
+To review a different worktree, ask Pi in the terminal or in a Mattermost reply without the `!review` prefix.
+For example: “Open Git review for the starter we just edited” or “Stop the starter review but leave this one running.”
+Pi uses `git_review_start`, `git_review_status`, or `git_review_stop`, each accepting only an optional `cwd`.
+Paths refer to directories on the Pi host and may be absolute or relative to the session directory.
+Omitting `cwd` uses the session directory. An invalid explicit path fails without falling back, and status never starts a server.
+The `/review` and `!review` commands still take actions only and always use the session directory.
+
+The launcher ignores the selected worktree's Bun config and dotenv files and does not pass Pi credentials to the CLI environment.
+Only start a review for a worktree you intend to share.
 
 `!git` invokes the Git executable directly with shell-style quoted arguments, without a shell or model turn. Git aliases and hooks still run normally. Bare `!git` shows usage. Output (up to 64 KB), errors, and the exit status are posted to the thread; commands time out after two minutes. Interactive prompts and pagers are disabled.
 

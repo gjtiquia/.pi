@@ -1,5 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import {
+    fixtureGit as git,
+    initReviewRepository,
+} from "../../../tests/support/review-repository";
 import {
     mkdir,
     mkdtemp,
@@ -10,7 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectSnapshotAsync } from "./snapshot";
+import { collectSnapshotAsync } from "./service";
 
 const tempDirectories: string[] = [];
 
@@ -28,21 +31,9 @@ async function temporaryDirectoryAsync() {
     return root;
 }
 
-function git(root: string, ...args: string[]) {
-    return execFileSync("git", ["--literal-pathspecs", "-C", root, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-    });
-}
-
 async function repositoryAsync() {
     const root = await temporaryDirectoryAsync();
-    git(root, "init", "--initial-branch=main");
-    git(root, "config", "user.name", "Git Review Test");
-    git(root, "config", "user.email", "git-review@example.test");
-    git(root, "config", "commit.gpgsign", "false");
-    git(root, "config", "core.hooksPath", "/dev/null");
-    git(root, "config", "core.autocrlf", "false");
+    initReviewRepository(root);
     return root;
 }
 

@@ -1,3 +1,4 @@
+import { tryCatchAsync, tryCatchSync } from "../../lib/try-catch";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -95,7 +96,7 @@ export async function previewRegularFileAsync(
 
     const target = join(root, ...parts);
     const parent = dirname(target);
-    try {
+    const { data, error } = await tryCatchAsync(async () => {
         // Refuse symlinked parents as well as the leaf. Recheck before reading an opened handle.
         if ((await realpath(parent)) !== parent)
             return {
@@ -146,12 +147,11 @@ export async function previewRegularFileAsync(
                     text: "Binary file (contains NUL bytes; content omitted).",
                 };
 
-            let text: string;
-            try {
-                text = decodePreview(bytes, truncated, true);
-            } catch {
-                return { text: "Non-UTF-8 file (content omitted)." };
-            }
+            const { data: text, error } = tryCatchSync(() =>
+                decodePreview(bytes, truncated, true),
+            );
+            if (error) return { text: "Non-UTF-8 file (content omitted)." };
+
             const preview = truncated
                 ? `${text}\n\n[File preview truncated after ${limit} bytes.]`
                 : text;
@@ -159,7 +159,8 @@ export async function previewRegularFileAsync(
         } finally {
             await file.close();
         }
-    } catch (error) {
+    });
+    if (error) {
         const code = (error as NodeJS.ErrnoException).code;
         if (code === "ENOENT" || code === "ENOTDIR")
             return { text: "Preview unavailable: file not found." };
@@ -170,6 +171,7 @@ export async function previewRegularFileAsync(
                 : "Preview unavailable: could not read the file.",
         };
     }
+    return data;
 }
 
 function decodePreview(

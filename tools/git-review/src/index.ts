@@ -4,6 +4,7 @@ import { staticPlugin } from "@elysia/static";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import router from "./router";
+import { logger } from "./lib/logger";
 
 // The process runs in the reviewed worktree, not the tool directory.
 const assets = join(import.meta.dir, "pages/public");
@@ -20,7 +21,11 @@ const publicFiles = await staticPlugin({
     maxAge: 0,
 });
 
-export function startServer(root: string, hostname: string) {
+export function startServer(
+    root: string,
+    hostname: string,
+    reportFailure: (operation: string, error: unknown) => void = logger.error,
+) {
     const app = new Elysia()
         .onRequest(({ request, set }) => {
             if (new URL(request.url).hostname !== hostname)
@@ -30,12 +35,13 @@ export function startServer(root: string, hostname: string) {
             set.headers["content-security-policy"] =
                 "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
         })
-        .onError(
-            ({ code }) =>
-                new Response("Cannot load Git review.", {
-                    status: code === "NOT_FOUND" ? 404 : 500,
-                }),
-        )
+        .onError(({ code, request, route, error }) => {
+            if (code === "NOT_FOUND")
+                return new Response(null, { status: 404 });
+
+            reportFailure(`${request.method} ${route ?? "(unmatched)"}`, error);
+            return new Response("Cannot load Git review.", { status: 500 });
+        })
         .use(publicFiles)
         .use(html())
         .use(router(root))

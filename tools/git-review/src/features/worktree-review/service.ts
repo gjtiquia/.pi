@@ -9,15 +9,7 @@ import {
     readWorktreeStatusAsync,
     resolveWorktreeAsync,
 } from "../git/worktree";
-
-export type Snapshot = {
-    branch: string;
-    files: {
-        path: string;
-        status: string;
-        sections: { label: string; text: string; added?: boolean }[];
-    }[];
-};
+import type { Snapshot } from "./model";
 
 export async function collectSnapshotAsync(
     root: string,
@@ -62,6 +54,7 @@ export async function collectSnapshotAsync(
     }
     return { branch, files };
 }
+
 function sectionLabels(entry: Entry): string[] {
     if (entry.kind === "untracked") return ["Untracked"];
     if (entry.kind === "conflict") return ["Conflict"];

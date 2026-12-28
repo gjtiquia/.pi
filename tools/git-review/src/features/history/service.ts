@@ -1,3 +1,4 @@
+import type { Result } from "../../lib/try-catch";
 import { runGitAsync } from "../git/read";
 import { readHeadAsync } from "./head";
 
@@ -13,15 +14,22 @@ export type Commit = {
 
 const historyBytes = 16 * 1024 * 1024;
 
+export type HistoryPage = {
+    branch: string;
+    commits: Commit[];
+    hasMore: boolean;
+};
+
 export async function listHistoryAsync(
     root: string,
     limit: number,
-): Promise<{ branch: string; commits: Commit[]; hasMore: boolean }> {
+): Promise<Result<HistoryPage, "invalid-limit">> {
     if (!Number.isInteger(limit) || limit < 1 || limit >= 2_147_483_647)
-        throw new Error("Invalid commit history limit.");
+        return { data: null, error: "invalid-limit" };
 
     const { branch, hash } = await readHeadAsync(root);
-    if (!hash) return { branch, commits: [], hasMore: false };
+    if (!hash)
+        return { data: { branch, commits: [], hasMore: false }, error: null };
 
     const result = await runGitAsync(
         root,
@@ -47,9 +55,12 @@ export async function listHistoryAsync(
 
     const commits = parseHistory(result.stdout);
     return {
-        branch,
-        commits: commits.slice(0, limit),
-        hasMore: commits.length > limit,
+        data: {
+            branch,
+            commits: commits.slice(0, limit),
+            hasMore: commits.length > limit,
+        },
+        error: null,
     };
 }
 

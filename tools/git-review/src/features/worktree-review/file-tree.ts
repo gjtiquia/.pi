@@ -1,4 +1,4 @@
-import type { Snapshot } from "./snapshot";
+import type { Snapshot } from "./model";
 
 type FileChange = Snapshot["files"][number];
 type Node = {

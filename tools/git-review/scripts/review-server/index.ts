@@ -1,3 +1,4 @@
+import { tryCatchSync, tryCatchAsync, toError } from "../../src/lib/try-catch";
 import { Database } from "bun:sqlite";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,18 +15,21 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 
 const USAGE =
-    "Usage: bun /absolute/path/to/git-review/scripts/review-server/index.ts start|status|stop";
+    "Usage: bun /absolute/path/to/git-review/scripts/review-server/index.ts start|status|stop|diagnostics";
 const CONTROL_TIMEOUT_MS = 5_000;
 const STARTUP_WAIT_MS = 15_000;
 const ALREADY_STOPPED = "No Git review server is running for this worktree.";
-type ControlRequest = "start" | "stop";
+type ControlRequest = "start" | "stop" | "diagnostics";
 type Startup = { url: string } | { error: string };
 
 async function mainAsync(args: string[]) {
     const action = args[0];
     if (
         args.length !== 1 ||
-        (action !== "start" && action !== "status" && action !== "stop")
+        (action !== "start" &&
+            action !== "status" &&
+            action !== "stop" &&
+            action !== "diagnostics")
     ) {
         throw new Error(USAGE);
     }
@@ -33,9 +37,9 @@ async function mainAsync(args: string[]) {
     const root = worktreeRoot();
     const state = worktreeState(root);
     // The existing "start" socket request only returns the URL. Only this CLI can launch a server.
-    const reply = await contactServer(
+    const reply = await contactServerAsync(
         state.socket,
-        action === "stop" ? "stop" : "start",
+        action === "status" ? "start" : action,
     );
     if (reply !== undefined) {
         console.log(reply);
@@ -43,20 +47,20 @@ async function mainAsync(args: string[]) {
     }
 
     console.log(
-        action === "start" ? await launchServer(root) : ALREADY_STOPPED,
+        action === "start" ? await launchServerAsync(root) : ALREADY_STOPPED,
     );
 }
 
 function worktreeRoot(): string {
-    try {
+    const { data, error } = tryCatchSync(() => {
         const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
             encoding: "utf8",
             stdio: ["ignore", "pipe", "pipe"],
         });
         return realpathSync(root.replace(/\n$/, ""));
-    } catch {
-        throw new Error("Run Git review from inside a Git worktree.");
-    }
+    });
+    if (error) throw new Error("Run Git review from inside a Git worktree.");
+    return data;
 }
 
 function worktreeState(root: string) {
@@ -81,7 +85,7 @@ function worktreeState(root: string) {
     };
 }
 
-function launchServer(root: string): Promise<string> {
+function launchServerAsync(root: string): Promise<string> {
     return new Promise((resolve, reject) => {
         // The reviewed worktree must not configure the Bun process serving it.
         const child = spawn(
@@ -120,13 +124,12 @@ function launchServer(root: string): Promise<string> {
                 return;
             }
 
-            try {
-                const result = JSON.parse(message) as Startup;
-                if ("url" in result) resolve(result.url);
-                else reject(new Error(result.error));
-            } catch (error) {
-                reject(error);
-            }
+            const { data: result, error } = tryCatchSync(
+                () => JSON.parse(message) as Startup,
+            );
+            if (error) reject(error);
+            else if ("url" in result) resolve(result.url);
+            else reject(new Error(result.error));
         });
     });
 }
@@ -135,25 +138,20 @@ async function serveWorktreeAsync(): Promise<string> {
     const root = worktreeRoot();
     const state = worktreeState(root);
     const lock = new Database(state.lock);
+    let serving = false;
 
     // The kernel releases SQLite's writer lock even if the server crashes. Only its holder can
     // replace the control socket, so concurrent launches cannot unlink each other's sockets.
     try {
         const deadline = Date.now() + STARTUP_WAIT_MS;
         while (true) {
-            try {
-                lock.run("BEGIN IMMEDIATE");
-                break;
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== "SQLITE_BUSY")
-                    throw error;
-            }
+            const { error } = tryCatchSync(() => lock.run("BEGIN IMMEDIATE"));
+            if (!error) break;
+            if ((error as NodeJS.ErrnoException).code !== "SQLITE_BUSY")
+                throw error;
 
-            const existing = await contactServer(state.socket, "start");
-            if (existing !== undefined) {
-                lock.close();
-                return existing;
-            }
+            const existing = await contactServerAsync(state.socket, "start");
+            if (existing !== undefined) return existing;
             if (Date.now() >= deadline)
                 throw new Error("Another Git review server is still starting.");
             await Bun.sleep(50);
@@ -161,26 +159,33 @@ async function serveWorktreeAsync(): Promise<string> {
 
         const hostname = tailscaleIpv4();
         const { startServer } = await import("../../src/index.ts");
-        const web = startServer(root, hostname);
+        // stderr is detached. Keep one bounded diagnostic for this user's local control socket only.
+        let diagnostic = "No unexpected review failures since startup.";
+        const web = startServer(root, hostname, (operation, error) => {
+            const failure = toError(error);
+            diagnostic = JSON.stringify({
+                time: new Date().toISOString(),
+                operation,
+                error: (failure.stack || failure.message).slice(0, 4096),
+            });
+        });
         const url = `http://${hostname}:${web.port}`;
 
         try {
             await listenForControlAsync(
                 state.socket,
                 url,
-                async () => {
-                    await web.stop(true);
-                },
+                () => diagnostic,
+                () => web.stop(true),
                 () => lock.close(),
             );
-        } catch (error) {
-            await web.stop(true);
-            throw error;
+            serving = true;
+            return url;
+        } finally {
+            if (!serving) await web.stop(true);
         }
-        return url;
-    } catch (error) {
-        lock.close();
-        throw error;
+    } finally {
+        if (!serving) lock.close();
     }
 }
 
@@ -189,14 +194,16 @@ function tailscaleIpv4(): string {
     const tailscale =
         Bun.which("tailscale") ??
         (process.platform === "darwin" ? macApp : "tailscale");
-    let hostname: string;
-    try {
-        hostname = execFileSync(tailscale, ["ip", "-4"], {
+    const { data: hostname, error } = tryCatchSync(() =>
+        execFileSync(tailscale, ["ip", "-4"], {
             encoding: "utf8",
             stdio: ["ignore", "pipe", "pipe"],
+            // Without TERM the macOS app tries to launch its GUI instead of running the CLI.
+            env: { ...process.env, TERM: "dumb" },
             timeout: CONTROL_TIMEOUT_MS,
-        }).trim();
-    } catch {
+        }).trim(),
+    );
+    if (error) {
         throw new Error(
             "Could not get a Tailscale IPv4 address. Install and connect Tailscale on this host.",
         );
@@ -220,15 +227,15 @@ function tailscaleIpv4(): string {
 async function listenForControlAsync(
     path: string,
     url: string,
+    getDiagnostic: () => string,
     stopWeb: () => Promise<void>,
     releaseLock: () => void,
 ) {
-    try {
-        if (!lstatSync(path).isSocket())
+    const stale = lstatSync(path, { throwIfNoEntry: false });
+    if (stale) {
+        if (!stale.isSocket())
             throw new Error(`Git review control path is not a socket: ${path}`);
         unlinkSync(path);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
 
     // This socket is inside the user's private directory. It never accepts network requests or signals a PID.
@@ -239,17 +246,13 @@ async function listenForControlAsync(
         let request = "";
         socket.on("data", (chunk) => {
             request += chunk.toString("utf8");
-            if (request.length > 5) socket.destroy();
+            if (request.length > "diagnostics".length) socket.destroy();
         });
         socket.on("end", async () => {
-            if (stopping || (request !== "start" && request !== "stop")) {
-                socket.end();
-                return;
-            }
-            if (request === "start") {
-                socket.end(url);
-                return;
-            }
+            if (stopping) return socket.end();
+            if (request === "start") return socket.end(url);
+            if (request === "diagnostics") return socket.end(getDiagnostic());
+            if (request !== "stop") return socket.end();
 
             stopping = true;
             await stopWeb();
@@ -263,7 +266,7 @@ async function listenForControlAsync(
     });
 }
 
-function contactServer(
+function contactServerAsync(
     path: string,
     action: ControlRequest,
 ): Promise<string | undefined> {
@@ -293,24 +296,15 @@ function contactServer(
 if (import.meta.main) {
     const args = process.argv.slice(2);
     if (args.length === 1 && args[0] === "--serve") {
-        let result: Startup;
-        try {
-            result = { url: await serveWorktreeAsync() };
-        } catch (error) {
-            result = {
-                error: error instanceof Error ? error.message : String(error),
-            };
-        }
+        const { data: url, error } = await tryCatchAsync(serveWorktreeAsync);
+        const result: Startup = error ? { error: error.message } : { url };
         writeSync(3, JSON.stringify(result));
         closeSync(3);
         if ("error" in result) process.exitCode = 1;
     } else {
-        try {
-            await mainAsync(args);
-        } catch (error) {
-            console.error(
-                error instanceof Error ? error.message : String(error),
-            );
+        const { error } = await tryCatchAsync(() => mainAsync(args));
+        if (error) {
+            console.error(error.message);
             process.exitCode = 1;
         }
     }

@@ -7,6 +7,7 @@ import {
     symlink,
     writeFile,
 } from "node:fs/promises";
+import { reviewRepositoryEnv } from "../../tests/support/review-repository";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,10 +27,14 @@ async function fixtureAsync(address = tailnetIp) {
     const cli = join(tools, "scripts", "review-server", "index.ts");
     await mkdir(join(tools, "scripts", "review-server"), { recursive: true });
     await mkdir(join(tools, "src"));
+    await symlink(
+        join(import.meta.dir, "../../src/lib"),
+        join(tools, "src/lib"),
+    );
     await copyFile(join(import.meta.dir, "index.ts"), cli);
     await writeFile(
         join(tools, "tailscale"),
-        `#!/bin/sh\n[ "$*" = 'ip -4' ] || exit 1\nprintf '%s\\n' '${address}'\n`,
+        `#!/bin/sh\n[ -n "$TERM" ] || exit 1\n[ "$*" = 'ip -4' ] || exit 1\nprintf '%s\\n' '${address}'\n`,
         { mode: 0o700 },
     );
     // The lifecycle tests need no live Tailscale connection or viewer routes. Bind the
@@ -37,15 +42,24 @@ async function fixtureAsync(address = tailnetIp) {
     await writeFile(
         join(tools, "src", "index.ts"),
         `
-		export function startServer(root: string, hostname: string) {
+		export function startServer(root: string, hostname: string, reportFailure: (operation: string, error: Error) => void) {
 			if (hostname !== '${tailnetIp}') throw new Error('Invalid server configuration');
-			return Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(root) });
+			return Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => {
+                if (new URL(request.url).pathname === '/fail') {
+                    reportFailure("GET /fail", new Error("private diagnostic"));
+                    return new Response("Cannot load Git review.", { status: 500 });
+                }
+                return new Response(root);
+            } });
 		}
 	`,
     );
 
     function git(...args: string[]) {
-        const result = Bun.spawnSync(["git", ...args], { cwd: root });
+        const result = Bun.spawnSync(["git", ...args], {
+            cwd: root,
+            env: reviewRepositoryEnv,
+        });
         if (result.exitCode !== 0) throw new Error(result.stderr.toString());
     }
     git("init", "--quiet");
@@ -66,7 +80,11 @@ async function fixtureAsync(address = tailnetIp) {
             [process.execPath, "--no-env-file", "--no-install", cli, action],
             {
                 cwd,
-                env: { ...process.env, PATH: `${tools}:${process.env.PATH}` },
+                env: {
+                    ...reviewRepositoryEnv,
+                    TERM: "",
+                    PATH: `${tools}:${process.env.PATH}`,
+                },
                 stderr: "pipe",
             },
         );
@@ -139,6 +157,33 @@ test("a detached server is reused by canonical worktree, not by repository", asy
                 response.text(),
             ),
         ).toEndWith("/project with spaces");
+    } finally {
+        await cleanupAsync();
+    }
+});
+
+test("diagnostics stay local to one running worktree and reset on restart", async () => {
+    const { runAsync, root, linked, cleanupAsync } = await fixtureAsync();
+    try {
+        expect((await runAsync("diagnostics")).stdout).toMatch(
+            /^No Git review server/,
+        );
+        const first = await runAsync("start");
+        const initial = await runAsync("diagnostics");
+        expect(initial.stdout).toMatch(/^No unexpected/);
+        await runAsync("start", linked);
+        const failed = await fetch(new URL("/fail", loopbackUrl(first.stdout)));
+        expect(failed.status).toBe(500);
+        const latest = await runAsync("diagnostics", root);
+        expect(JSON.parse(latest.stdout)).toMatchObject({
+            operation: "GET /fail",
+            error: expect.stringContaining("private diagnostic"),
+        });
+        expect(await runAsync("diagnostics", linked)).toEqual(initial);
+        expect(await runAsync("status")).toEqual(first);
+        await runAsync("stop");
+        await runAsync("start");
+        expect(await runAsync("diagnostics")).toEqual(initial);
     } finally {
         await cleanupAsync();
     }

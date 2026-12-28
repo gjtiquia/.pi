@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startServer } from "./index";
+import {
+    fixtureGit as git,
+    initReviewRepository,
+} from "../support/review-repository";
+import { startServer } from "../../src/index";
 
 test("History and Files serve distinct read-only HTMX fragments", async () => {
     const root = await mkdtemp(join(tmpdir(), "review-routes-"));
@@ -17,24 +21,19 @@ test("History and Files serve distinct read-only HTMX fragments", async () => {
         expect(body).not.toContain("<html");
         return body;
     }
-    const git = Bun.$.cwd(root);
     try {
-        await git`git init -q -b main`;
-        await git`git config user.name "Review Test"`;
-        await git`git config user.email review@example.invalid`;
-        await git`git config core.hooksPath /dev/null`;
-        await git`git config commit.gpgsign false`;
+        initReviewRepository(root);
         expect(await fragmentAsync("/fragments/history")).toContain(
             "No commits yet",
         );
         const path = "two + #&%.txt";
         await writeFile(join(root, path), "one\n");
-        await git`git add -- ${path}`;
-        await git`git commit -qm first`;
-        const base = (await git`git rev-parse HEAD`.text()).trim();
+        git(root, "add", "--", path);
+        git(root, "commit", "-qm", "first");
+        const base = git(root, "rev-parse", "HEAD").trim();
         await writeFile(join(root, path), "two\n");
-        await git`git commit -qam "<b>second</b>"`;
-        const target = (await git`git rev-parse HEAD`.text()).trim();
+        git(root, "commit", "-qam", "<b>second</b>");
+        const target = git(root, "rev-parse", "HEAD").trim();
         await writeFile(join(root, path), "\n</pre><b>unstaged</b>");
         const log = await fragmentAsync("/fragments/history?limit=1");
         expect(log).toContain(`value="${target}"`);
@@ -56,8 +55,14 @@ test("History and Files serve distinct read-only HTMX fragments", async () => {
         expect(reversed).toContain("+one\n");
         expect(reversed).toContain("Swap base and target");
         expect(
-            (await fetch(origin + "/fragments/history/diff?target=HEAD")).ok,
-        ).toBe(false);
+            (await fetch(origin + "/fragments/history/diff?target=HEAD"))
+                .status,
+        ).toBe(400);
+        const unavailable = await fetch(
+            origin + "/fragments/history/diff?target=" + "f".repeat(40),
+        );
+        expect(unavailable.status).toBe(404);
+        expect(await unavailable.text()).toBe("");
 
         await writeFile(join(root, ".gitignore"), "private\n");
         await writeFile(join(root, "private"), "not for review");

@@ -1,0 +1,3 @@
+[test]
+# Tool tests run separately. The review-server tests stay in the default suite.
+pathIgnorePatterns = ["eslint/**", "scripts/inspect-consumers/**", "scripts/verify-typescript-sources/**"]

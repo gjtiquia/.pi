@@ -8,7 +8,13 @@ import { CommitHistory } from "../../history/components/CommitHistory";
 import { Icon } from "../../../pages/components/Icon";
 import { ShortcutHelp } from "./ShortcutHelp";
 
-export function ReviewWorkspace({ root }: { root: string }) {
+export function ReviewWorkspace({
+    root,
+    worktree,
+}: {
+    root: string;
+    worktree: string;
+}) {
     return (
         <div
             class="flex min-h-0 flex-1 flex-col"
@@ -16,7 +22,7 @@ export function ReviewWorkspace({ root }: { root: string }) {
             data-js-keyboard
         >
             <nav
-                class="flex shrink-0 border-b border-slate-700 bg-slate-900"
+                class="flex shrink-0 flex-wrap items-center border-b border-slate-700 bg-slate-900"
                 aria-label="Review modes"
             >
                 {["Changes", "History", "Files"].map((mode, index) => (
@@ -28,6 +34,12 @@ export function ReviewWorkspace({ root }: { root: string }) {
                         {mode}
                     </button>
                 ))}
+                <span
+                    class="order-first w-full truncate px-2 pt-1 text-slate-300 sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:pt-0 sm:text-right"
+                    title={Html.escapeHtml(worktree)}
+                >
+                    {Html.escapeHtml(worktree)}
+                </span>
                 <button
                     aria-label="Keyboard shortcuts"
                     title="Keyboard shortcuts (?)"

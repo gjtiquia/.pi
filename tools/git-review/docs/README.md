@@ -6,6 +6,25 @@ For setup and everyday use, start with the [Git Review README](../README.md).
 - [Review constraints](review.md): preserve the reviewer's place, interpret Git output and check access boundaries.
 - [Glossary](../GLOSSARY.md): distinguish terms such as layout and diff format.
 
+## Before review
+
+- [Development commands](../README.md#development) cover the application, tooling and browser checks.
+  Keep focused service tests beside the implementation. Exercise routes through [HTTP](../tests/http/).
+  Use [Playwright](../tests/browser/) for interactions that depend on real swaps, scrolling or request timing.
+- Run `bun run inspect Snapshot` to see which files use the shared type.
+  It follows TypeScript references, not runtime usage. A single consumer isn't a reason by itself to move an export.
+- Run `bun run test:tools` for the [lint rules](../eslint/), [inspector](../scripts/inspect-consumers/)
+  and [source guard](../scripts/verify-typescript-sources/).
+  Keep test cases next to each check. Include a valid example that resembles the mistake.
+
+## Starter baseline
+
+Reviewed `bun-elysia-tailwind-htmx-starter` through `f600bfa6a63588252f615fb9047cabe7ccd9863d`.
+Compare later starter changes from that revision, not from an assumed fork point.
+Git Review uses local HTMX assets under a restrictive content security policy and runs from another worktree.
+Build before testing: HTTP tests serve those generated assets. Keep launcher tests in the ordinary suite.
+The starter's database and storage examples aren't part of this read-only viewer.
+
 ## Decisions
 
 - [Load patches together and file contents on demand](adr/0001-preview-loading.md)

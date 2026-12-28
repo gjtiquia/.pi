@@ -13,6 +13,7 @@ import {
 } from "./shared/activity/status-tracker.js";
 import { ActivityPostBuffer } from "./shared/activity/post-buffer.js";
 import { reviewCommand, runTuiReview } from "./review-command.js";
+import { registerReviewTools } from "./review-tools.js";
 import { closeCurrentTmuxWindow, launchOneShotTmuxWindow, launchRemoteTmuxWindow } from "./tmux-windows.js";
 import { loadMattermostEnv, readMattermostConfig } from "../../mattermost/config.js";
 
@@ -856,6 +857,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		return cardUpdated;
 	}
 
+	registerReviewTools(pi);
 	pi.registerCommand("review", {
 		description: "Start or reuse Git review for this worktree (start, status, stop, help)",
 		getArgumentCompletions: (prefix) => {

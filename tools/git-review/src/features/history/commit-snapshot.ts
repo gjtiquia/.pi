@@ -5,7 +5,8 @@ import {
     splitNullRecords,
 } from "../git/read";
 import { previewBudget, readPatchAsync, patchOptions } from "../git/preview";
-import type { Snapshot } from "../worktree-review/snapshot";
+import type { Snapshot } from "../worktree-review/model";
+import type { Result } from "../../lib/try-catch";
 import { readHeadAsync } from "./head";
 
 type Change = {
@@ -15,6 +16,8 @@ type Change = {
     hasInvalidPath: boolean;
 };
 
+type CommitFailure = "invalid-hash" | "unavailable";
+
 const fullHash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
 export async function collectCommitSnapshotAsync(
@@ -22,18 +25,22 @@ export async function collectCommitSnapshotAsync(
     target: string,
     base: string | undefined,
     ignoreWhitespace: boolean,
-): Promise<Snapshot> {
+): Promise<Result<Snapshot, CommitFailure>> {
     if (!fullHash.test(target) || (base !== undefined && !fullHash.test(base)))
-        throw new Error("Commit comparison requires full commit hashes.");
+        return { data: null, error: "invalid-hash" };
 
     const { branch, hash: head } = await readHeadAsync(root);
-    if (!head) throw new Error("The current branch has no commits to compare.");
+    if (!head) return { data: null, error: "unavailable" };
 
-    const [to, explicitBase] = await Promise.all([
+    const [targetCommit, baseCommit] = await Promise.all([
         reachableCommitAsync(root, head, target),
         base === undefined ? undefined : reachableCommitAsync(root, head, base),
     ]);
-    const from = explicitBase ?? (await firstParentAsync(root, to));
+    if (targetCommit.error) return targetCommit;
+    if (baseCommit?.error) return baseCommit;
+
+    const to = targetCommit.data;
+    const from = baseCommit?.data ?? (await firstParentAsync(root, to));
     const revisions = from ? [from, to] : [to];
 
     const diffArgs = [
@@ -85,14 +92,14 @@ export async function collectCommitSnapshotAsync(
             sections: [{ label: "Commit diff", ...patch }],
         });
     }
-    return { branch, files };
+    return { data: { branch, files }, error: null };
 }
 
 async function reachableCommitAsync(
     root: string,
     head: string,
     input: string,
-): Promise<string> {
+): Promise<Result<string, "unavailable">> {
     const hash = input.toLowerCase();
     const commit = await runGitAsync(
         root,
@@ -108,7 +115,7 @@ async function reachableCommitAsync(
     );
     // Reject tag objects and abbreviations, even if Git can peel/expand them to a commit.
     if (commit.truncated || commit.stdout.toString("ascii").trimEnd() !== hash)
-        throw new Error("The requested hash does not identify a commit.");
+        return { data: null, error: "unavailable" };
 
     const mergeBase = await runGitAsync(
         root,
@@ -120,9 +127,9 @@ async function reachableCommitAsync(
         mergeBase.truncated ||
         mergeBase.stdout.toString("ascii").trimEnd() !== hash
     )
-        throw new Error("The requested commit is not reachable from HEAD.");
+        return { data: null, error: "unavailable" };
 
-    return hash;
+    return { data: hash, error: null };
 }
 
 async function firstParentAsync(
