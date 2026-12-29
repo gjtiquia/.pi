@@ -71,6 +71,13 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
 
 - Framework and library defaults
   - Start with the defaults.
+  - Follow the official getting-started guide and framework integration for the installed version.
+    Keep the result recognizable to someone who knows the library.
+  - Explore the workflow the library already provides before rebuilding it from lower-level operations.
+    For example, look for session listing and revocation before writing a parallel account API.
+    Check what mounting the handler enables, independently of which controls the UI offers.
+  - Override defaults for a concrete requirement, not to list every option.
+    Explain deviations where they matter and revisit workarounds when upgrading.
   - When they fall short, prefer supported configuration or extension points over workarounds you'll have to maintain across upgrades.
   - When behavior depends on a non-obvious framework convention,
     explain it briefly where the reader encounters it and link to the relevant official docs.
@@ -150,12 +157,21 @@ For the reasoning behind these preferences, see [ownership and gardening](philos
 
 - Intent in names
   - Start a review with names: do they convey the operation at a glance?
+  - Functions describe actions. Variables describe values.
+    Prefer `const session = await getSessionAsync()` to `await sessionAsync()`.
+    Use the specific verb when it matters: `createConfig()` builds settings, `readConfig()` reads them.
+    Keep names prescribed by the framework or an existing interface.
   - Use one term per concept across commands, directories, and functions.
   - Identify the data, source, and purpose. `hasNextPage` says more than `more`.
   - When a name could suggest the wrong kind of value, choose a noun that hints at how to use it:
     `legacyLinkResponse` can be returned directly; `routeDecision` suggests branching.
   - Prefer a `try` prefix when returning no result is an expected outcome.
   - Use `is`, `has`, or similar wording for booleans when it clarifies the condition.
+    Make predicates read like yes/no questions. Distinguish state (`isUploading`), capability (`canUpload`),
+    a decision (`shouldUpload`) and a past outcome (`wasUploaded`).
+  - Hint at the kind of value a caller can expect without tying the name to its implementation.
+    Distinguish `user`, `users`, `userCount` and `usersById`. The lookup name still works if its container changes.
+    Include units when a number could be misread, like `timeoutMs` or `sizeBytes`.
   - Keep short names when context suffices (`flags.Verbose`, not `flags.IsVerboseEnabled`).
 
 - Visible effects and failures
