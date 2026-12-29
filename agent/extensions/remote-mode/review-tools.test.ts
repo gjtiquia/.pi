@@ -96,7 +96,7 @@ test("review launches the installed CLI with Bun isolation and without Pi secret
 	const signal = new AbortController().signal;
 	const { call } = captureTools(session, async (file, args, options) => {
 		assert.equal(file, "bun");
-		assert.match(args[3]!, /^\/.*\/tools\/git-review\/scripts\/review-server\/index\.ts$/);
+		assert.match(args[3]!, /^\/.*\/apps\/git-review\/scripts\/review-server\/index\.ts$/);
 		assert.deepEqual(args, ["--config=/dev/null", "--no-env-file", "--no-install", args[3], "status"]);
 		assert.equal(options.cwd, linked);
 		assert.equal(options.signal, signal);

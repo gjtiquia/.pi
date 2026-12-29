@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import type { CommandDefinition } from "./shared/index.js";
 
 const execFileAsync = promisify(execFile);
-const reviewCli = fileURLToPath(new URL("../../../tools/git-review/scripts/review-server/index.ts", import.meta.url));
+const reviewCli = fileURLToPath(new URL("../../../apps/git-review/scripts/review-server/index.ts", import.meta.url));
 const descriptions = {
 	start: "start or reuse a browser review for this Git worktree",
 	status: "show the current review URL without starting a server",

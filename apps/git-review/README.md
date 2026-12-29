@@ -25,7 +25,7 @@ Pi supplies the directory. Each worktree gets its own server, with its folder na
 Without Pi, run the CLI from anywhere in the target worktree. Replace `start` with `status` or `stop` as needed:
 
 ```bash
-bun --config=/dev/null --no-env-file --no-install ~/.pi/tools/git-review/scripts/review-server/index.ts start
+bun --config=/dev/null --no-env-file --no-install ~/.pi/apps/git-review/scripts/review-server/index.ts start
 ```
 
 Open the returned URL over Tailscale.

@@ -122,14 +122,14 @@ Mattermost replies beginning with a recognized `!` command are handled directly,
 `!status` reports generic session activity without a model turn: running or idle duration, current phase, time since progress, all active tools, whether prompts are queued, and the active model and effort. Known tools add useful details without changing the generic tracker. Subagents include their summary, child activity, child event age, stall timeout, and child session ID when available. Bash and PowerShell tools show their complete command, including multiline commands. Status reports observable inactivity rather than claiming that work is stuck.
 
 `!review start` posts a browser URL for the session's Git worktree. The Pi host needs Bun, Git, and a connected Tailscale client.
-[Build the review tool](../../../tools/git-review/README.md) once before starting the server.
+[Build the review tool](../../../apps/git-review/README.md) once before starting the server.
 Open the URL from a device that can reach that host over Tailscale.
 Anyone who can reach the random port over Tailscale can read changes, files and history without a separate access token.
 Starting again from the same worktree (including a subdirectory) returns the same URL; linked worktrees have separate servers.
 The server stays up when Pi or remote mode exits and has no automatic timeout. Run `!review stop` in the same worktree to close it.
 In Pi's terminal, use `/review` or `/review start` even when remote mode is off.
 Use `/review status`, `/review stop` or `/review help` for the same actions as in Mattermost.
-See the [standalone CLI](../../../tools/git-review/README.md#review-a-worktree) for use outside Pi.
+See the [standalone CLI](../../../apps/git-review/README.md#review-a-worktree) for use outside Pi.
 These commands are local to this extension; the copyable `shared/` catalog does not depend on the Git review tool.
 
 To review a different worktree, ask Pi in the terminal or in a Mattermost reply without the `!review` prefix.

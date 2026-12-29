@@ -1,6 +1,6 @@
 # Working on Git Review
 
-Work from `tools/git-review/`. The reviewed worktree can be anywhere, including outside this repository.
+Work from `apps/git-review/`. The reviewed worktree can be anywhere, including outside this repository.
 Keep review read-only. Use disposable repositories for tests that change Git state.
 
 ## Before editing
