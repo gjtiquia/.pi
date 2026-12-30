@@ -69,11 +69,51 @@ restart pi or run `/reload`. The `list_excalidraw_scenes` tool lists or searches
 
 ## model selection policy
 
-[`agent/preferences/model-tiers.ts`](agent/preferences/model-tiers.ts) is the source of truth for provider presets and selection guidance shared by subagents and Gateway cron. To change a tier, edit its `id` and `thinkingLevel` in `MODEL_TIERS`, then run `/reload` or restart Pi. The model must be available under that provider and support the chosen thinking level. Choose either `modelTier` (`fast`, `balanced`, `deep`) alone, or `model` (`provider/model-id`) plus an explicit supported `thinkingLevel`. Supplying thinking with a tier is rejected. There is no `inherit` tier or silent fallback.
+Subagents and Gateway cron share [provider presets and selection guidance](agent/preferences/model-tiers.ts).
+To change a tier, edit its `id` and `thinkingLevel` in `MODEL_TIERS`, then run `/reload` or restart Pi.
+The model must be available under that provider and support the chosen thinking level.
 
-Default to `balanced` for scoped implementation and non-review analysis, `fast` for mechanical tasks and deterministic checks, and `deep` for substantive reviews (including both Standards and Spec axes), difficult judgment, ambiguous debugging, and architecture. A narrow review scope is still `deep` by default; honor explicit user model/tier overrides.
+Choose either a `modelTier` alone or a `model` (`provider/model-id`) with an explicit supported `thinkingLevel`.
+Tiers use the caller's active provider. Use an explicit pair to switch providers.
+Supplying thinking with a tier is rejected. There is no `inherit` tier or silent fallback.
 
-Resuming a child requires its original tier alone or an explicit model-plus-thinking selection matching its saved settings. The saved resolved model and thinking are pinned even if tier presets or the parent's provider change. Children with old metadata lacking explicit settings must be replaced with a fresh delegation.
+- `fast` for mechanical tasks and deterministic checks
+- `balanced` for scoped implementation and non-review analysis
+- `deep` for substantive reviews (both Standards and Spec), difficult judgment, ambiguous debugging, and architecture
+
+A narrow review scope is still `deep` by default. Honor explicit user model or tier overrides.
+
+## delegating work
+
+Ask Pi to run independent tasks as direct children in parallel, then coordinate the next wave after their results arrive.
+The children share the working directory, so give each edit and verification step a single owner.
+Each child has its own Pi process and session. Prefer fresh context for independent opinions.
+
+- Use `infer` for one tool-free model call, such as classifying an excerpt.
+  Only `instruction` and optional `input` go to the selected model, not the session history.
+  This creates no child session. Like other tool calls, the arguments and result are part of the caller's history.
+
+- Use `subagent` for work that needs tools or multiple turns. Supply a summary, task, stall timeout and model selection.
+  - Omit both session fields to start fresh.
+  - Set `forkFrom` to `"parent"` or the exact ID of a stopped child in this delegation tree to start a new child.
+    The snapshot includes the active conversation, edits and compaction summaries, not other branches or the unfinished tool batch.
+    The caller remains the supervising parent even when the source is a sibling.
+    A parent running with `--no-session` cannot be copied into a persistent child.
+  - Set `resumeSessionId` to continue a stopped child in place instead of forking.
+    Omit the model selection or repeat its saved tier to keep the resolved model and thinking level,
+    even after the presets or caller's provider change.
+    A different tier or explicit model and thinking level becomes the new default after a successful run.
+    Fork instead if old metadata lacks saved settings.
+
+For example, ask a fast child to trace a bug, then fork that child's ID into two deep children to compare fixes.
+Resume one with the balanced tier to implement the chosen fix.
+A fork or resume can send previous messages and tool results to the newly selected provider.
+Use fresh context when that history shouldn't be shared.
+
+Child transcripts live under `subagent-sessions/<root-session-id>/` beside the root session.
+The tool reports each child's ID and path.
+A `.metadata/<child-id>.running` file prevents concurrent writers.
+After a crash, verify that the owning process and child have stopped before removing a stale lock.
 
 ## quick check
 
@@ -92,11 +132,20 @@ From this repository root, with Bun and Pi installed:
 node --test agent/preferences/model-tiers.test.ts \
   agent/extensions/subagent/model-selection.test.ts \
   agent/extensions/subagent/invocation.test.ts \
-  agent/extensions/subagent/test/runtime-paths.test.ts
-bun test agent/extensions/subagent/index.test.ts
+  agent/extensions/subagent/test/*.test.ts
+
+PI_OFFLINE=1 bun test --preload ./agent/extensions/subagent/test/preload.ts \
+  agent/extensions/subagent/{index,fork,infer}.test.ts \
+  agent/extensions/discuss-mode/index.test.ts
 ```
 
-The integration test aliases host imports to the real exports from the installed Pi runtime, including `pi-ai`'s compatibility entry, without installing another runtime copy. It uses the managed install's `current-version` (not a pinned release); `PI_MANAGED_INSTALL_ROOT` can select another managed installation. For a non-managed installation, set `PI_TEST_PACKAGE_DIR` to the installed `@earendil-works/pi-coding-agent` package directory. Missing or invalid installations fail explicitly. Bun is required for the integration test's module mocking; production extension loading is unchanged.
+The CLI test runs the installed Pi against a loopback provider with temporary settings and no real credentials.
+Bun aliases host imports to the same runtime's exports, including the `pi-ai` compatibility entry.
+No separate runtime install is needed.
+
+The tests use the managed install's `current-version` by default. Set `PI_MANAGED_INSTALL_ROOT` to select another managed install.
+For a non-managed install, set `PI_TEST_PACKAGE_DIR` to the installed `@earendil-works/pi-coding-agent` package directory.
+Missing or invalid installs fail explicitly.
 
 ## notes
 

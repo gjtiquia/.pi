@@ -1,6 +1,6 @@
 import { resolveHost } from "./test/preload.ts";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, mock, test } from "bun:test";
@@ -8,29 +8,33 @@ import type { ExtensionAPI, ExtensionToolContext, ToolDefinition } from "@earend
 import type { Model } from "@earendil-works/pi-ai";
 import { MODEL_TIERS, MODEL_TIER_DESCRIPTION, MODEL_SELECTION_GUIDANCE, THINKING_LEVEL_VALUES } from "../../preferences/model-tiers.ts";
 
-const directory = await mkdtemp(join(tmpdir(), "subagent-selection-"));
-const cli = join(directory, "fake-cli.ts");
-await writeFile(cli, `
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const args = process.argv.slice(2);
-const dir = args[args.indexOf("--session-dir") + 1];
-const id = "selection-child";
-const timestamp = "2026-10-01T00:00:00.000Z";
-mkdirSync(dir, { recursive: true });
-writeFileSync(join(dir, timestamp.replace(/[:.]/g, "-") + "_" + id + ".jsonl"), "{}\\n");
-console.log(JSON.stringify({ type: "session", id, timestamp }));
-const response = args.at(-1) === "large-output" ? "x".repeat(120_000) : JSON.stringify(args);
-console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{type: "text", text: response}], stopReason: "stop" }}));
-`);
+// Running the suite from a delegate must never put fixtures under the live parent's session tree.
+const inherited = Object.entries(process.env).filter(([name]) => name.startsWith("PI_SUBAGENT_"));
+for (const [name] of inherited) delete process.env[name];
+afterAll(() => { Object.assign(process.env, Object.fromEntries(inherited)); });
+
+const directory = await realpath(await mkdtemp(join(tmpdir(), "subagent-selection-")));
+const cli = join(import.meta.dir, "test/child-cli.ts");
 // Only replace the process-invocation boundary: model resolution, child argv,
 // metadata persistence and the actual subprocess/event loop run unchanged.
 const { getPiInvocation: originalInvocation } = await import("./invocation.ts");
 mock.module("./invocation.ts", () => ({ getPiInvocation: (args: string[]) => ({ command: process.execPath, args: [cli, ...args] }) }));
-afterAll(() => { mock.module("./invocation.ts", () => ({ getPiInvocation: originalInvocation })); });
+afterAll(async () => {
+  mock.module("./invocation.ts", () => ({ getPiInvocation: originalInvocation }));
+  await rm(directory, { recursive: true, force: true });
+});
 const { default: register } = await import("./index.ts");
-let tool!: ToolDefinition<any, any>;
-register({ registerTool(value: ToolDefinition<any, any>) { tool = value; }, getActiveTools() { return ["read"]; }, events: { emit() {} } } as unknown as ExtensionAPI);
+function registerTools() {
+  const tools = new Map<string, ToolDefinition<any, any>>();
+  register({
+    registerTool(value: ToolDefinition<any, any>) { tools.set(value.name, value); },
+    getActiveTools() { return ["read"]; },
+    events: { emit() {} },
+  } as unknown as ExtensionAPI);
+  return tools;
+}
+const tools = registerTools();
+const tool = tools.get("subagent")!;
 const provider = "openai-codex";
 const presets = MODEL_TIERS[provider];
 // Synthetic catalog: launching a tier should work with any configured model and thinking level.
@@ -74,9 +78,13 @@ test("tool schema permits bundled presets and consumes centralized guidance", ()
   for (const guidance of MODEL_SELECTION_GUIDANCE) assert.ok(tool.promptGuidelines?.includes(guidance));
 });
 
-test("delegation guidance bounds work without adding tool fields", () => {
+test("delegation favors broad waves and retains bounded scope and verification ownership", () => {
+  assert.equal(tools.get("infer")?.exposure, "model-only");
   const guidance = tool.promptGuidelines?.join("\n") ?? "";
   for (const requirement of [
+    "broad, parallel subagent calls",
+    "successive waves",
+    "alternative judgments",
     "bounded outcome and stopping condition in task",
     "For coding tasks, explicitly assign verification ownership",
     "report work beyond your assigned scope to the parent",
@@ -84,9 +92,40 @@ test("delegation guidance bounds work without adding tool fields", () => {
     "explain material scope expansion to the user before proceeding",
   ]) assert.ok(guidance.includes(requirement));
   assert.deepEqual(Object.keys((tool.parameters as any).properties).sort(), [
-    "model", "modelTier", "resumeSessionId", "stallTimeoutSeconds",
+    "forkFrom", "model", "modelTier", "resumeSessionId", "stallTimeoutSeconds",
     "summary", "task", "thinkingLevel",
   ].sort());
+});
+
+test("children return follow-up work to the parent instead of repeating the fan-out policy", () => {
+  process.env.PI_SUBAGENT_DEPTH = "1";
+  try {
+    const child = registerTools().get("subagent")!;
+    const guidance = child.promptGuidelines?.join("\n") ?? "";
+    assert.match(guidance, /Return follow-up work to the parent/);
+    assert.match(guidance, /strictly narrower task/);
+    assert.doesNotMatch(guidance, /Prefer broad/);
+  } finally {
+    delete process.env.PI_SUBAGENT_DEPTH;
+  }
+});
+
+test("flat call headers distinguish fork, resume and parallel inference even on a narrow terminal", async () => {
+  const { visibleWidth } = await import("@earendil-works/pi-tui");
+  const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+  const render = (name: string, args: Record<string, string>) => {
+    const definition = tools.get(name)!;
+    const component = definition.renderCall!(args, theme as any, {} as any);
+    const lines = component.render(30);
+    assert.ok(lines.every(line => visibleWidth(line) <= 30));
+    return lines.join(" ").replace(/\s+/g, " ").trim();
+  };
+
+  assert.match(render("subagent", { summary: "Compare", forkFrom: "parent" }), /fork parent/);
+  assert.match(render("subagent", { summary: "Fix", resumeSessionId: "abc" }), /resume abc/);
+  const inference = render("infer", { instruction: "Sort names", input: "private material", modelTier: "fast" });
+  assert.match(inference, /Sort names/);
+  assert.doesNotMatch(inference, /private material/);
 });
 
 test("invalid choices reject before invoking a child", async () => {
@@ -126,7 +165,113 @@ test("resume preserves the saved model/thinking even when the parent's provider 
   assert.ok(args.includes("--session"));
   assert.equal(args[args.indexOf("--model") + 1], model);
   assert.equal(args[args.indexOf("--thinking") + 1], thinkingLevel);
-  await assert.rejects(execute({ model, thinkingLevel: ctx.thinkingLevel, resumeSessionId: resume.resumeSessionId }), /must preserve/);
+  const pinned = await execute({ resumeSessionId: resume.resumeSessionId }, changedParent);
+  assert.equal(pinned.details.modelProvider, modelProvider);
+  assert.equal(pinned.details.modelTier, "balanced");
+});
+
+test("resume can change only the effort by naming the same model with a new level", async () => {
+  const original = await execute({ modelTier: "balanced" });
+  const { childSessionId: resumeSessionId, modelProvider, modelId } = original.details;
+  const model = `${modelProvider}/${modelId}`;
+  const thinkingLevel = ctx.thinkingLevel;
+  assert.notEqual(thinkingLevel, original.details.thinkingLevel);
+  await execute({ resumeSessionId, model, thinkingLevel });
+
+  const next = await execute({ resumeSessionId });
+  assert.equal(next.details.thinkingLevel, thinkingLevel);
+  assert.equal(next.details.modelId, modelId);
+  assert.equal(next.details.modelProvider, modelProvider);
+  assert.equal(next.details.modelTier, undefined);
+});
+
+test("successful overrides become the default; a failed continuation leaves it alone", async () => {
+  const original = await execute({ modelTier: "balanced" });
+  const resumeSessionId = original.details.childSessionId;
+  const preset = await execute({ resumeSessionId, modelTier: "deep" });
+  assert.equal(preset.details.modelTier, "deep");
+  assert.equal(preset.details.modelId, presets.deep.id);
+  assert.equal(preset.details.thinkingLevel, presets.deep.thinkingLevel);
+
+  const explicit = await execute({ resumeSessionId, model: "other/plain", thinkingLevel: "off" });
+  assert.equal(explicit.details.modelTier, undefined);
+  assert.equal(explicit.details.childSessionId, resumeSessionId);
+  const args = JSON.parse((explicit.content[0] as any).text);
+  assert.equal(args[args.indexOf("--model") + 1], "other/plain");
+  assert.equal(args[args.indexOf("--thinking") + 1], "off");
+
+  await assert.rejects(execute({ resumeSessionId, modelTier: "fast", task: "fail" }), /Subagent stopped: error/);
+  const pinned = await execute({ resumeSessionId });
+  assert.equal(pinned.details.modelProvider, "other");
+  assert.equal(pinned.details.modelId, "plain");
+  assert.equal(pinned.details.thinkingLevel, "off");
+  assert.equal(pinned.details.modelTier, undefined);
+});
+
+test("unknown, foreign, concurrent and ambiguous session operations fail closed", async () => {
+  const original = await execute({ modelTier: "balanced" });
+  const resumeSessionId = original.details.childSessionId;
+  const sibling = registerTools().get("subagent")!;
+  const pending = execute({ resumeSessionId });
+  await assert.rejects(sibling.execute("other", { ...base, resumeSessionId }, undefined, undefined, ctx), /already running/);
+  await assert.rejects(execute({ resumeSessionId }), /already running/);
+  await assert.rejects(execute({ forkFrom: resumeSessionId, modelTier: "fast" }), /already running/);
+  await pending;
+
+  await assert.rejects(execute({ resumeSessionId, forkFrom: "parent" }), /not both/);
+  for (const id of ["", "../parent", "unknown", original.details.childSessionPath]) {
+    await assert.rejects(execute({ forkFrom: id, modelTier: "fast" }), /No matching child/);
+    await assert.rejects(execute({ resumeSessionId: id }), /No matching child/);
+  }
+
+  const metadataPath = join(directory, "subagent-sessions", "parent", ".metadata", "selection-child.json");
+  const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
+  await writeFile(metadataPath, JSON.stringify({ ...metadata, rootSessionId: "other" }));
+  await assert.rejects(execute({ resumeSessionId }), /No matching child/);
+  await assert.rejects(execute({ forkFrom: resumeSessionId, modelTier: "fast" }), /No matching child/);
+});
+
+test("two new children can fork a stopped legacy session without inheriting its obsolete settings", async () => {
+  const original = await execute({ modelTier: "balanced" });
+  const { childSessionId, childSessionPath } = original.details;
+  const metadataPath = join(directory, "subagent-sessions", "parent", ".metadata", childSessionId + ".json");
+  const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
+  await writeFile(metadataPath, JSON.stringify({ ...metadata, modelTier: "inherit", thinkingLevel: undefined }));
+  const prompt = {
+    type: "message", id: "original", parentId: null, timestamp: metadata.createdAt,
+    message: { role: "user", content: "source text", timestamp: Date.now() },
+  };
+  const source = (await readFile(childSessionPath, "utf8")) + JSON.stringify(prompt) + "\n";
+  await writeFile(childSessionPath, source);
+  await assert.rejects(execute({ resumeSessionId: childSessionId }), /metadata lacks/);
+
+  const forks = await Promise.all(["fast", "deep"].map(modelTier => execute({ forkFrom: childSessionId, modelTier })));
+  assert.notEqual(forks[0].details.childSessionId, forks[1].details.childSessionId);
+  for (const fork of forks) {
+    assert.equal(fork.details.forkedFromSessionId, childSessionId);
+    assert.equal(fork.details.resumed, false);
+    assert.match(await readFile(fork.details.childSessionPath, "utf8"), /source text/);
+  }
+  assert.equal(await readFile(childSessionPath, "utf8"), source);
+});
+
+test("an ephemeral parent cannot be copied into persistent child storage", async () => {
+  const ephemeral = {
+    ...ctx,
+    sessionManager: { ...ctx.sessionManager, getSessionFile() { return undefined; } },
+  } as ExtensionToolContext;
+  await assert.rejects(execute({ modelTier: "balanced", forkFrom: "parent" }, ephemeral), /ephemeral parent/);
+});
+
+test("partial output from a failed child remains recoverable without flooding the caller", async () => {
+  const error = await execute({ task: "limit", modelTier: "balanced" }).catch(error => error);
+  assert.ok(error instanceof Error);
+  assert.ok(error.message.length < 60_000);
+  assert.match(error.message, /Subagent stopped: length/);
+  assert.match(error.message, /Output limit reached/);
+  const path = error.message.match(/Full final assistant response saved to (.+?);/)?.[1];
+  assert.ok(path);
+  assert.equal(await readFile(path, "utf8"), "x".repeat(120_000));
 });
 
 test("truncated output points to a readable final-response artifact in a separate block", async () => {

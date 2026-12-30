@@ -53,6 +53,22 @@ test("inherited child gets a status notice without a system prompt section", asy
  assert.equal(f.event.systemPromptOptions.sections.existing, "keep");
 });
 
+test("resumed children follow the caller's current mode, not a previous run", async () => {
+ for (const inherited of [true, false]) {
+  const f = fixture({ child: true, inherited, entries: [state(!inherited)] });
+  f.handlers.get("session_start")({ reason: "startup" }, f.ctx);
+
+  assert.equal((await f.status()).details.enabled, inherited);
+  assert.equal(f.handlers.get("tool_call")({ toolName: "write" }, f.ctx)?.block ?? false, inherited);
+  assert.deepEqual(f.entries, [state(!inherited), state(inherited)]);
+  assert.equal(f.messages.length, 1);
+
+  await f.command.handler("", f.ctx);
+  assert.equal((await f.status()).details.enabled, !inherited);
+  assert.equal(f.handlers.get("tool_call")({ toolName: "edit" }, f.ctx)?.block ?? false, !inherited);
+ }
+});
+
 test("branch navigation sends a notice when the restored mode changes", async () => {
  const f = fixture({ entries: [state(true)] });
  f.handlers.get("session_start")({ reason: "resume" }, f.ctx);
@@ -75,7 +91,7 @@ test("normal startup is silent and both toggles send the same instructions", asy
  f.handlers.get("session_start")({ reason: "startup" }, f.ctx);
  f.start();
  assert.equal(f.messages.length, 0);
- assert.deepEqual(f.event.systemPromptOptions.sections, { existing: "keep" });
+ assert.deepEqual({ ...f.event.systemPromptOptions.sections }, { existing: "keep" });
  assert.equal((await f.status()).content[0].text, "Discuss mode: off");
 
  await f.command.handler("", f.ctx);

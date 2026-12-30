@@ -34,10 +34,13 @@ test("host imports resolve from the selected package and pi-ai uses the compat e
   writeFileSync(join(pi, "index.js"), "");
   writeFileSync(join(ai, "package.json"), JSON.stringify({ name: "@earendil-works/pi-ai", exports: { ".": "./index.js", "./compat": "./compat.js" } }));
   writeFileSync(join(ai, "index.js"), ""); writeFileSync(join(ai, "compat.js"), "");
-  const resolveHost = createPiRuntimeResolver(pi, (specifier, directory) => createRequire(join(directory, "package.json")).resolve(specifier));
+  // Bun's createRequire sees the host aliases registered by the integration suite, not this disposable install.
+  const resolveHost = createPiRuntimeResolver(pi, (specifier, directory) => typeof Bun === "undefined"
+    ? createRequire(join(directory, "package.json")).resolve(specifier)
+    : Bun.resolveSync(specifier, directory));
   assert.equal(resolveHost("@earendil-works/pi-coding-agent"), join(pi, "index.js"));
   assert.equal(resolveHost("@earendil-works/pi-ai"), join(ai, "compat.js"));
-  assert.throws(() => resolveHost("@earendil-works/pi-tui"), /Cannot find module/);
+  assert.throws(() => resolveHost("@earendil-works/pi-tui"), /Cannot find (module|package)/);
 }));
 
 test("an unrelated package cannot be used as the Pi runtime", () => fixture((root) => {

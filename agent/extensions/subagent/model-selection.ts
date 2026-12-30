@@ -1,23 +1,23 @@
-import { validateModelSelection, type ModelSelection, type ThinkingLevel } from "../../preferences/model-tiers.ts";
+import { validateModelSelection, type ModelSelection, type ModelTier, type ThinkingLevel } from "../../preferences/model-tiers.ts";
 
 export interface SavedModelSelection {
-  modelTier?: string;
+  modelTier?: ModelTier;
   modelProvider?: string;
   modelId?: string;
   thinkingLevel?: ThinkingLevel;
 }
 
-// Resume is a lifecycle concern: pin the original resolved model rather than
-// re-routing its tier after policy changes. Never substitute the parent's state.
 export function selectionForResume(request: ModelSelection, saved: SavedModelSelection | undefined): ModelSelection {
-  validateModelSelection(request);
   if (!saved?.modelProvider || !saved.modelId || !saved.thinkingLevel) {
     throw new Error("Cannot resume: child metadata lacks explicit model/thinking settings. Start a new child with an explicit selection.");
   }
-  const model = `${saved.modelProvider}/${saved.modelId}`;
-  const sameModelChoice = request.model === model || (saved.modelTier !== undefined && request.modelTier === saved.modelTier);
-  if (!sameModelChoice || (request.model !== undefined && request.thinkingLevel !== saved.thinkingLevel)) {
-    throw new Error(`Resume must preserve the child's model (${model}${saved.modelTier ? `; tier ${saved.modelTier}` : ""}) and thinkingLevel (${saved.thinkingLevel})`);
+
+  // Older callers repeat the tier. Keep its concrete selection even if the preset or active provider has changed.
+  const omitted = request.model === undefined && request.modelTier === undefined && request.thinkingLevel === undefined;
+  if (!omitted) {
+    validateModelSelection(request);
+    if (request.model !== undefined || request.modelTier !== saved.modelTier) return request;
   }
-  return { model, thinkingLevel: saved.thinkingLevel };
+
+  return { model: `${saved.modelProvider}/${saved.modelId}`, thinkingLevel: saved.thinkingLevel };
 }

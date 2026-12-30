@@ -18,7 +18,7 @@ export default function discussModeExtension(pi: ExtensionAPI): void {
 	// the gateway runs several sessions (and their tool calls) in one process.
 	let enabled = false;
 	const status = (ctx: ExtensionContext) => {
-		restoreMode(ctx, "startup");
+		restoreMode(ctx);
 		return `Discuss mode: ${enabled ? "on" : "off"}`;
 	};
 
@@ -26,7 +26,7 @@ export default function discussModeExtension(pi: ExtensionAPI): void {
 		ctx.ui.setStatus("discuss-mode", enabled ? "💬 discuss" : undefined);
 	}
 
-	function restoreMode(ctx: ExtensionContext, reason: string): void {
+	function restoreMode(ctx: ExtensionContext, reason?: string): boolean {
 		const sessionId = ctx.sessionManager.getSessionId();
 		let restored: boolean | undefined;
 		let branchMode: boolean | undefined;
@@ -39,13 +39,19 @@ export default function discussModeExtension(pi: ExtensionAPI): void {
 			if (data.sessionId === sessionId) restored = data.enabled;
 		}
 		const inheritFork = reason === "fork";
+		// A resumed subagent is a new process. Its caller may have toggled discuss mode since the previous run.
 		const inheritSubagent = isSubagent && (reason === "startup" || reason === "reload");
-		if (restored === undefined && (inheritFork || inheritSubagent)) {
-			restored = inheritFork ? branchMode ?? enabled : inheritedMode;
+		const modeChanged = inheritSubagent && restored !== undefined && restored !== inheritedMode;
+		if (inheritSubagent && restored !== inheritedMode) {
+			restored = inheritedMode;
+			pi.appendEntry(DISCUSS_MODE_STATE_TYPE, { sessionId, enabled: restored });
+		} else if (inheritFork && restored === undefined) {
+			restored = branchMode ?? enabled;
 			pi.appendEntry(DISCUSS_MODE_STATE_TYPE, { sessionId, enabled: restored });
 		}
 		enabled = restored ?? false;
 		updateStatus(ctx);
+		return modeChanged;
 	}
 
 	function sendModeNotice(): void {
@@ -57,8 +63,8 @@ export default function discussModeExtension(pi: ExtensionAPI): void {
 	}
 
 	pi.on("session_start", (event, ctx) => {
-		restoreMode(ctx, event.reason);
-		if (enabled) sendModeNotice();
+		const modeChanged = restoreMode(ctx, event.reason);
+		if (enabled || modeChanged) sendModeNotice();
 	});
 	pi.on("session_tree", (_event, ctx) => {
 		const wasEnabled = enabled;
@@ -71,7 +77,7 @@ export default function discussModeExtension(pi: ExtensionAPI): void {
 	});
 
 	function set(on: boolean, ctx: ExtensionContext): string {
-		restoreMode(ctx, "startup");
+		restoreMode(ctx);
 		if (on === enabled) return `Discuss mode is already ${on ? "on" : "off"}.`;
 		enabled = on;
 		pi.appendEntry(DISCUSS_MODE_STATE_TYPE, { sessionId: ctx.sessionManager.getSessionId(), enabled });
@@ -85,7 +91,7 @@ export default function discussModeExtension(pi: ExtensionAPI): void {
 
 	pi.registerCommand("discuss", {
 		description: "Toggle discuss mode (exploration and analysis)",
-		handler: async (_args, ctx) => { restoreMode(ctx, "startup"); set(!enabled, ctx); },
+		handler: async (_args, ctx) => { restoreMode(ctx); set(!enabled, ctx); },
 	});
 
 	pi.registerTool({
@@ -107,7 +113,7 @@ export default function discussModeExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("tool_call", (event, ctx) => {
-		restoreMode(ctx, "startup");
+		restoreMode(ctx);
 		if (!enabled || event.toolName !== "edit" && event.toolName !== "write") return;
 		return { block: true, reason: `Discuss mode: ${event.toolName} tool calls are disabled.` };
 	});
