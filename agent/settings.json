@@ -4,6 +4,9 @@
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
+  "retry": {
+    "maxRetries": 10
+  },
   "defaultTools": [
     "+codemode"
   ],
