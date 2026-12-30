@@ -4,6 +4,12 @@
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
+  "compaction": {
+    "modelOverrides": {
+      "openai-codex/gpt-6.2-sol": { "reserveTokens": 144384 },
+      "openai-codex/gpt-6.3-astra": { "reserveTokens": 144384 }
+    }
+  },
   "retry": {
     "maxRetries": 10
   },
