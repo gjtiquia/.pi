@@ -72,6 +72,31 @@ Install only `dist/pi-mobile.apk`, not the intermediate APK under `android/` sig
 The first build generates a private signing identity under `.signing/`. Back up that directory privately for future updates.
 Never commit or share it. Android won't install an update signed with a different key over your existing app.
 
+## Distribute to a private Google Drive folder
+
+1. Set up a Google Drive remote with `rclone config` and check its name with `rclone listremotes --type drive`.
+   Keep rclone's config outside this checkout. It contains credentials. Do not put tokens in the app or in Expo variables.
+2. Create the Git-ignored `distribution.local.json` beside `package.json`. Replace `my-drive` with your remote name:
+
+   ```json
+   { "destination": "my-drive:pi-mobile" }
+   ```
+
+   Use a private folder. Uploaded files inherit Drive permissions. The command doesn't create a public link.
+3. Run `bun run distribute` from a clean checkout with your existing signing identity.
+   For a brand-new app only, run `bun run apk` once first to generate a key. For an existing app, restore the original key.
+
+The command runs the same checks and signed build as `bun run apk`. It checks the Git revision again before uploading.
+It uploads `builds/pi-mobile-YYYYMMDD-HHmm-<commit>.apk` first, verifies SHA-256, then updates `pi-mobile-latest.apk`,
+verifies it and prints the Drive URL. Only the APK is uploaded. An existing archive cannot be overwritten.
+If you rebuild the same revision twice in one minute, wait until the next minute to distribute again.
+
+Settings shows the version, local build time, short commit and Android version code (Unix seconds).
+Local builds can show `dirty` or `local`; they are never published by `distribute`.
+To roll back without clearing data, build the older source again so Android gets a higher version code.
+
+## Emulator checks
+
 ```bash
 # Optional: use a disposable emulator with a docked software keyboard and no real accounts.
 # Start unlocked at sign-in or demo Home. The test removes and recreates the demo.

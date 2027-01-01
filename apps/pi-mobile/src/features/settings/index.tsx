@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, AppState, PermissionsAndroid, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -126,6 +127,11 @@ export function SettingsScreen({ setup, change, done, pending, signOut, signIn }
           <View style={row}>{[14, 16, 18, 20].map(fontSize => choice(`${fontSize} point`, fontSize === prefs.fontSize,
             () => change({ fontSize }), <Text style={{ fontSize, color: colors.text }}>{fontSize}</Text>))}</View>
           {toggle('Compact spacing', 'compact', 'Fit more messages on screen.')}
+        </View>
+        <Text style={section}>INSTALLED BUILD</Text>
+        <View style={card}>
+          <Text selectable style={text}>Pi Mobile {nativeApplicationVersion}</Text>
+          <Text selectable style={detail}>Android build {nativeBuildVersion}</Text>
         </View>
         <Text style={section}>ACTIVE ACCOUNT</Text>
         <View style={card}>

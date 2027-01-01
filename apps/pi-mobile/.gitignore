@@ -9,5 +9,7 @@ ios/
 *.jks
 *.keystore
 .env*
+distribution.local.json
+rclone.conf*
 *.log
 *.tsbuildinfo
