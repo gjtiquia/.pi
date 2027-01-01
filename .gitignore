@@ -17,3 +17,4 @@ agent/bin
 /agent/crashes.json
 /agent-browser/profile
 agent-browser/.pi-tabs
+.DS_Store
