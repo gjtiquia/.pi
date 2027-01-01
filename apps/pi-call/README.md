@@ -1,0 +1,116 @@
+# Pi Call
+
+Talk to a running Pi session from Chrome on your phone.
+A realtime voice model handles the conversation and sends coding requests to that session.
+Keep talking while Pi works. It can report back without another prompt.
+
+## Set up the Pi host
+
+Use Bun 1.4.4 or later and [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) with HTTPS enabled.
+Connect both the phone and host to the same tailnet.
+From `apps/pi-call/`:
+
+```bash
+bun install --frozen-lockfile
+bun run build
+
+# Create only if you don't already have a key file.
+(umask 077; cp -n .env.example .env)
+```
+
+For a first call, put a [Google AI Studio key](https://aistudio.google.com/apikey) in this directory's ignored `.env` file:
+
+```dotenv
+GEMINI_API_KEY=your-key-here
+PI_CALL_PROVIDER=gemini
+```
+
+Use a personal project and non-sensitive Pi session to try the [free tier](https://aistudio.google.com/docs/pricing).
+Check your project's tier and limits first. Pi Call cannot enforce a zero-spend limit on a billing-enabled project.
+Google may use free-tier data to improve its products. Don't put keys in chat, a project worktree or `VITE_` variables.
+
+## Choose a voice provider
+
+Only configure keys you want callers to use. A single Gemini key is enough.
+The picker shows providers with a key in `.env`, not an account-level access or quota check.
+
+- `gemini` uses `GEMINI_API_KEY` for [Gemini Live](https://aistudio.google.com/docs/models/gemini-live-1).
+  Default: `gemini-live-1`, voice `Aoede`. Use a BidiGenerateContent model, not a Live Interactions-only model like Duplex.
+- `openai` uses `OPENAI_API_KEY` for [OpenAI Realtime](https://developers.openai.com/api/docs/guides/realtime-webrtc).
+  Default: `gpt-realtime-2.1-mini`, voice `marin`.
+- `gpt-live` uses the same OpenAI key for [GPT-Live](https://developers.openai.com/api/docs/guides/live-delegation).
+  Default: `gpt-live-1.2`, voice `marin`. A delegation sends the caller's transcribed words to Pi, not a function argument.
+- `grok` uses `XAI_API_KEY` for [Grok Voice](https://docs.grok.com/developers/rest-api-reference/inference/voice).
+  Default: `grok-voice-3.0`, voice `ara`.
+
+`PI_CALL_PROVIDER` sets the initial selection. Without it, the first configured key wins: OpenAI Realtime, Gemini, then Grok.
+`PI_CALL_MODEL` and `PI_CALL_VOICE` apply only to that default.
+Per-provider overrides like `PI_CALL_GEMINI_VOICE` take precedence. See [.env.example](.env.example) for all names.
+After changing settings, refresh the call page. No restart is needed. Calls never switch providers on failure.
+
+Pi's existing login still runs the coding model. The voice provider bills separately.
+Starting the server or opening the page doesn't contact a voice provider. Joining with a configured key can incur charges.
+
+## Call a session
+
+1. After installing the extension changes, use `/reload` in Pi or `!reload this` in an idle Mattermost thread.
+2. In the session you want to talk to, run `/call` in Pi or `!call start` in a **private** Mattermost thread.
+3. In Chrome, open **Local** (`http://127.0.0.1:port/`) on the Pi host or **Phone** (Tailscale HTTPS) on your phone.
+   Confirm the provider and model, tap **Join call** and allow mic access.
+4. Try “What's Pi working on?” or “Ask Pi to summarize the changes. Don't edit anything.”
+   Ask to steer the current task, or say “queue this for after the current task” to send a follow-up.
+5. **Hang up** ends voice and releases the mic without cancelling Pi. Rejoin using the same link.
+   Use `/call stop` or `!call stop` to shut down the server and invalidate the link.
+
+`start` reuses an existing link. `status` retrieves it without starting anything. `help` shows usage.
+The `pi_call_start`, `pi_call_status` and `pi_call_stop` tools take no arguments.
+Start and status return both links. They share one caller slot, so hang up before switching devices.
+
+Keep the tab in the foreground and the screen on. The app requests a wake lock when available.
+After a network change or interruption, rejoin manually. A second caller can't join while the first is connected.
+Reloading, navigating the session tree or leaving the Pi session closes its server. Disabling Mattermost alone does not.
+
+### Privacy and control
+
+- There is no join token. Anyone who can reach the port can read recent messages, spend your API budget and prompt Pi.
+  Restrict access through Tailscale and stop the server after use.
+  Chrome allows microphone access on loopback. On another device, use the HTTPS link, not an HTTP tailnet IP.
+- The selected provider receives audio, project and session names, recent message excerpts, status and results.
+  Text may contain sensitive information. Tool output, hidden reasoning and attachments are not included as separate inputs.
+- Casual conversation and captions stay outside Pi's transcript. Delegated prompts enter the normal session and can trigger tools.
+  Check work before relying on it. Speech can be misheard. Use `!discuss on` before joining for a discussion-only session.
+- Interrupting the voice or hanging up does **not** abort submitted work. Use Escape in Pi or `!stop` in Mattermost for that.
+
+### Troubleshooting
+
+- **No command:** reload the [remote mode extension](../../agent/extensions/remote-mode/README.md) with `/reload`.
+- **No link:** check the build and `tailscale serve status`. Enable HTTPS and Serve on the tailnet if prompted by Tailscale.
+  On macOS the app can use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` without a CLI on PATH.
+- **Phone link won't open:** on the serving Mac, use Local instead. Check MagicDNS and access to the link's random TCP port.
+  A new HTTPS certificate can take time. Open in Chrome rather than an embedded chat browser.
+- **No audio:** check Chrome's mic permission, sound output and WebRTC connectivity.
+  If input transcription is unavailable, Pi Call can still connect without user captions.
+- **No key:** the page reports missing settings before requesting the mic or recent session text.
+- **Session ended:** rejoin if the provider ends a call, including after a long mute. There is no automatic reconnection.
+
+## Development
+
+```bash
+bun run check
+```
+
+This typechecks, builds the client and runs tests with mock provider responses. Tests don't require a key or Tailscale.
+Run `npm test` in `agent/extensions/remote-mode/` for command and session integration tests.
+After client changes, rebuild and refresh the page. Stop and start the server after backend changes or a new build.
+
+Pi Call adapts [OpenCode Mobile's voice protocols](https://github.com/anomalyco/opencode-mobile/tree/dev/ios/OpenCode/Voice)
+for one fixed Pi session. See the [upstream license](NOTICE) for attribution.
+
+- `src/client/controller.ts` manages browser resources. `conversation.ts`, `gpt-live.ts`, `gemini.ts` and `grok.ts`
+  handle provider-specific turns and delegation. `tools.ts` owns shared Pi delivery and captions.
+- `src/server/` serves the built client on loopback behind a foreground Tailscale proxy.
+  For OpenAI, it exchanges WebRTC offers for SDP answers. For Google and xAI, it mints short-lived WebSocket credentials.
+  Audio connects directly to the provider. `pcm.ts` handles WebSocket capture and playout in the browser.
+  The separate Pi WebSocket carries session messages, a heartbeat and setup. Long-lived keys stay on the host.
+- `src/protocol.ts` describes the messages. The owning extension uses private JSON lines over the child process pipes.
+  There is no separate session database or standalone daemon.

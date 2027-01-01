@@ -85,6 +85,10 @@ Mattermost replies beginning with a recognized `!` command are handled directly,
 !steer <prompt>               (steer current work as soon as possible)
 !diff / !diff help             (usage)
 !diff all                     (one diff per changed file; large diffs use numbered replies)
+!call / !call help             (usage; use a private thread)
+!call start                    (start or reuse Pi Call for this session)
+!call status                   (retrieve the Tailscale URL without starting a server)
+!call stop                     (end the call and revoke its link, not the Pi task)
 !review / !review help         (usage)
 !review start                  (start or reuse this worktree's browser review)
 !review status                 (show the current URL without starting a server)
@@ -120,6 +124,11 @@ Mattermost replies beginning with a recognized `!` command are handled directly,
 `!ram` reports host RAM, then the PSS of processes descended from each tmux pane, grouped by window and session, plus the shared tmux server. Pi subagent processes normally count under their parent Pi's pane (Gateway conversations under the Gateway pane). Reparented children and other tmux servers/sockets are not captured; unreadable process memory can make totals low. On hosts without an accessible tmux server, the host RAM line still works. This is a snapshot, not exact cgroup accounting.
 
 `!status` reports generic session activity without a model turn: running or idle duration, current phase, time since progress, all active tools, whether prompts are queued, and the active model and effort. Known tools add useful details without changing the generic tracker. Subagents include their summary, child activity, child event age, stall timeout, and child session ID when available. Bash and PowerShell tools show their complete command, including multiline commands. Status reports observable inactivity rather than claiming that work is stuck.
+
+[Set up Pi Call](../../../apps/pi-call/README.md) before using `!call start` or `/call` in the terminal.
+No token is required. Anyone who can reach the port can see recent context, prompt Pi and spend your voice API budget.
+Hanging up keeps the server and Pi running. `!call stop` or `/call stop` invalidates the link.
+Unlike Git review, calls belong to a live session, not a worktree. Reloading or leaving the session stops the call.
 
 `!review start` posts a browser URL for the session's Git worktree. The Pi host needs Bun, Git, and a connected Tailscale client.
 [Build the review tool](../../../apps/git-review/README.md) once before starting the server.

@@ -14,6 +14,7 @@ import {
 import { ActivityPostBuffer } from "./shared/activity/post-buffer.js";
 import { reviewCommand, runTuiReview } from "./review-command.js";
 import { registerReviewTools } from "./review-tools.js";
+import { registerCall } from "./call.js";
 import { closeCurrentTmuxWindow, launchOneShotTmuxWindow, launchRemoteTmuxWindow } from "./tmux-windows.js";
 import { loadMattermostEnv, readMattermostConfig } from "../../mattermost/config.js";
 
@@ -527,6 +528,11 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		return binding.handlers[0]!;
 	}
 
+	const callCommand = registerCall(pi, ctx => {
+		try { return discuss().status(ctx) === "Discuss mode: on"; }
+		catch { return false; }
+	});
+
 	function commandDefinitions(ctx: ExtensionContext): CommandDefinition[] {
 		const setRemoteStatus = async (status: string) => {
 			if (status !== "done" && status !== "active") return "Status must be done or active. Use !remote help.";
@@ -537,6 +543,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		};
 		return [
 			reviewCommand(ctx.cwd),
+			callCommand(ctx, operationController?.signal),
 			{
 				name: "one-shot",
 				usage: ["!one-shot <prompt> — start an independent remote Pi in a new tmux window"],
