@@ -23,6 +23,7 @@ export interface TokenSnapshot {
  percent?: number | null;
  contextWindow: number;
 }
+export type CallAction = "start" | "status" | "stop";
 export interface CommandHost {
  cwd: string;
  projectTrusted: boolean;
@@ -38,6 +39,8 @@ export interface CommandHost {
  tokens(): TokenSnapshot;
  /** Human-readable live activity diagnostics for the bound session. */
  status?(): string | Promise<string>;
+ /** Manage the browser call for the bound session. */
+ call?(action: CallAction): string | Promise<string>;
  /** Session-scoped discuss mode; adapters may dispatch this through a session extension. */
  discuss?: { status(): string | Promise<string>; set(on: boolean): string | Promise<string> };
 }

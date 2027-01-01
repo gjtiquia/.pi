@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatchRemoteCommand } from "./core/command-router.js";
-import { registerSharedCommands, classifySharedCommand, createCommandDispatcher, type CommandHost } from "./index.js";
+import { registerSharedCommands, classifySharedCommand, createCommandDispatcher, callActions, type CallAction, type CommandHost } from "./index.js";
 
 function fixture() {
  const sent: unknown[] = [];
@@ -32,6 +32,10 @@ test("shared catalog identifies standalone and session commands without host-spe
  assert.equal(classifySharedCommand("!discuss on"), "session");
  assert.equal(classifySharedCommand("!compact this"), "session");
  assert.equal(classifySharedCommand("!compress this"), "session");
+ for (const input of ["!call", "!call help", "!call start", "!call status", "!call stop", "!call invalid"]) {
+  assert.equal(classifySharedCommand(input), "session", input);
+ }
+ assert.equal(classifySharedCommand("!callback"), undefined);
  assert.equal(classifySharedCommand("!unknown"), undefined);
 });
 
@@ -45,6 +49,68 @@ test("shared dispatcher owns routing, catalog composition and unknown fallback",
  for (const name of ["!git", "!shell", "!ram", "!skill", "!model", "!tokens", "!discuss", "!local"]) assert.ok(help.includes(name));
  assert.equal((await dispatch("!tokens status")).response, "25.0%/10k");
  assert.equal((await dispatch("!model status")).response, "Model: test/one\nThinking: low");
+});
+
+test("explicit !call actions delegate only to their bound session host", async () => {
+ const first = fixture();
+ const second = fixture();
+ const firstActions: CallAction[] = [];
+ const secondActions: CallAction[] = [];
+ first.host.call = async action => {
+  firstActions.push(action);
+  return `First session: ${action}`;
+ };
+ second.host.call = action => {
+  secondActions.push(action);
+  return `Second session: ${action}`;
+ };
+ const dispatchFirst = createCommandDispatcher(first.host);
+ const dispatchSecond = createCommandDispatcher(second.host);
+
+ assert.equal((await dispatchFirst("!call start")).response, "First session: start");
+ assert.equal((await dispatchSecond("!call status")).response, "Second session: status");
+ assert.equal((await dispatchFirst("!call stop")).response, "First session: stop");
+ assert.deepEqual(firstActions, ["start", "stop"]);
+ assert.deepEqual(secondActions, ["status"]);
+ assert.deepEqual(first.sent, []);
+ assert.deepEqual(second.sent, []);
+});
+
+test("!call help, invalid arguments and catalog help never invoke a call action or reveal links", async () => {
+ const { host } = fixture();
+ const actions: CallAction[] = [];
+ host.call = action => {
+  actions.push(action);
+  return "Phone: https://call.example.test/phone\nLocal: http://localhost:1234/";
+ };
+ const dispatch = createCommandDispatcher(host);
+ assert.deepEqual(callActions, {
+  start: "start or reuse the browser call for this Pi session",
+  status: "show the phone and local links if a call is running",
+  stop: "stop the browser call and close its tailnet link",
+ });
+ const usageLines = ["!call / !call help — usage", ...Object.entries(callActions).map(([action, description]) => `!call ${action} — ${description}`)];
+ const usage = { handled: true, response: ["Usage:", ...usageLines].join("\n") };
+ for (const input of ["!call", "!call help", "!call invalid", "!call START", "!call start extra", "!call status extra", "!call stop extra", "!call help extra"]) {
+  assert.deepEqual(await dispatch(input), usage, input);
+ }
+ const help = (await dispatch("!help")).response!;
+ assert.ok(help.split("\n\n").includes(["call", ...usageLines.map(line => `  ${line}`)].join("\n")));
+ assert.doesNotMatch(help, /Phone:|Local:/);
+ assert.deepEqual(actions, []);
+ assert.match((await dispatch("!call status")).response!, /Phone:[\s\S]*Local:/);
+ assert.deepEqual(actions, ["status"]);
+});
+
+test("!call stays handled without a host capability while unknown commands still fall through", async () => {
+ const { host, sent } = fixture();
+ const dispatch = createCommandDispatcher(host);
+ for (const action of ["start", "status", "stop"]) {
+  assert.deepEqual(await dispatch(`!call ${action}`), { handled: true, response: "Pi Call is unavailable in this session." });
+ }
+ assert.match((await dispatch("!call help")).response!, /^Usage:/);
+ assert.deepEqual(await dispatch("!callback start"), { handled: false });
+ assert.deepEqual(sent, []);
 });
 
 test("!diff all routes to file replies rather than usage", async () => {

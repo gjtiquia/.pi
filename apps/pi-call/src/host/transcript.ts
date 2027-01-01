@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PiRequest, SessionEvent, SessionMessage } from "../../../apps/pi-call/src/protocol.js";
-import { appDirectory } from "./call-process.js";
+import type { CallTranscript, SessionEvent, SessionMessage } from "../protocol.js";
+import { appDirectory } from "./process.js";
 
 export const CALL_PROMPT_LABEL = "[Forwarded Request from Call]";
 const fullHeaderLead = "Voice delegation.";
@@ -14,8 +14,7 @@ const MAX_RESULT_CHARS = 8_000;
 // Older sessions can still contain token-bearing call links.
 const callFragment = /(?:#|%23)(?:[^\s<>"'`()[\]#]*?&)?(?:token|access_token|join_token|call_token)(?:=|%3d)[^\s<>"'`()[\]]+/gi;
 
-type Message = { role: string; content?: unknown; stopReason?: string };
-type PromptTranscript = NonNullable<Extract<PiRequest, { type: "prompt" }>["transcript"]>;
+export type CallMessage = { role: string; content?: unknown; stopReason?: string };
 
 export function loadCallHandoffHeaders(): { full: string; continued: string } {
 	const text = readFileSync(join(appDirectory, "HANDOFF.md"), "utf8").trimEnd();
@@ -26,7 +25,7 @@ export function loadCallHandoffHeaders(): { full: string; continued: string } {
 	return { full, continued };
 }
 
-export function formatCallHandoff(header: string, text: string, transcript: PromptTranscript): string {
+export function formatCallHandoff(header: string, text: string, transcript: CallTranscript): string {
 	const framing = text.trim();
 	const instruction = transcript.userText.trim() || text;
 	const voice = framing === instruction.trim() ? undefined : taskFraming(framing);
@@ -38,7 +37,7 @@ export function scrubCallText(text: string): string {
 	return text.replace(callFragment, "#[redacted]");
 }
 
-export function recentCallContext(transcript: readonly Message[]): SessionMessage[] {
+export function recentCallContext(transcript: readonly CallMessage[]): SessionMessage[] {
 	const messages: SessionMessage[] = [];
 	let remaining = MAX_CONTEXT_CHARS;
 	for (let i = transcript.length - 1; i >= 0 && messages.length < MAX_CONTEXT_MESSAGES && remaining > 0; i--) {
@@ -52,14 +51,14 @@ export function recentCallContext(transcript: readonly Message[]): SessionMessag
 	return messages.reverse();
 }
 
-export function callResult(message: Message): Extract<SessionEvent, { type: "result" }> {
+export function callResult(message: CallMessage): Extract<SessionEvent, { type: "result" }> {
 	if (message.stopReason === "error") return { type: "result", failed: true, text: "Pi could not complete the response." };
 	if (message.stopReason === "aborted") return { type: "result", failed: true, text: "Pi's response was cancelled." };
 	const text = message.stopReason !== "toolUse" && collapseCodeBlocks(visibleText(message)).slice(0, MAX_RESULT_CHARS);
 	return { type: "result", failed: !text, text: text || "Pi ended without a final text response." };
 }
 
-function visibleText(message: Message): string {
+function visibleText(message: CallMessage): string {
 	if (message.stopReason === "pending" || message.stopReason === "error" || message.stopReason === "aborted") return "";
 	let text = "";
 	if (typeof message.content === "string") text = message.content;

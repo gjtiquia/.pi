@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
+import { readFileSync, realpathSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import type { PiRequest } from "../../../apps/pi-call/src/protocol.js";
-import { callEnvironment, createCallProcess, spawnCallChild } from "./call-process.js";
+import { setTimeout as delay } from "node:timers/promises";
+import type { PiRequest } from "../protocol.js";
+import { appDirectory, callEnvironment, createCallProcess, spawnCallChild } from "./process.js";
 
 const joinUrl = "https://call.example.ts.net:24443/";
 
@@ -93,6 +95,51 @@ test("stopping prevents stale requests and waits for close before starting a new
 	assert.equal(fixture.call.status().url, undefined);
 });
 
+for (const why of ["exit", "pipe error", "stop"] as const) {
+	test(`disconnect on ${why} revokes the session before the child's pipes finish closing`, async () => {
+		const notifications: string[] = [];
+		const f = createProcessFixture({
+			onDisconnect: () => notifications.push("disconnected"),
+			onClose: () => notifications.push("closed"),
+		});
+		const ready = f.call.start();
+		const child = f.children[0]!;
+		child.emitLine({ type: "ready", url: joinUrl });
+		await ready;
+
+		if (why === "exit") child.emit("exit", 1);
+		else if (why === "pipe error") child.stdout.emit("error", new Error("connection lost"));
+		else void f.call.stop();
+		assert.deepEqual(notifications, ["disconnected"]);
+		assert.equal(f.call.status().url, undefined);
+		child.close();
+		assert.deepEqual(notifications, ["disconnected", "closed"]);
+	});
+}
+
+test("onClose runs once per child at close, with status already reset", async () => {
+	const statusAtClose: string[] = [];
+	const fixture = createProcessFixture({ onClose: () => statusAtClose.push(fixture.call.status().text) });
+	const startup = fixture.call.start();
+	const first = fixture.children[0]!;
+	const stopping = fixture.call.stop();
+	first.emit("exit", 0);
+	assert.deepEqual(statusAtClose, []);
+	first.close();
+	assert.deepEqual(statusAtClose, ["Pi Call is not running."]);
+	first.close();
+	assert.deepEqual(statusAtClose, ["Pi Call is not running."]);
+	await Promise.all([startup, stopping]);
+
+	const restarted = fixture.call.start();
+	const second = fixture.children[1]!;
+	second.emit("exit", 1);
+	assert.deepEqual(statusAtClose, ["Pi Call is not running."]);
+	second.close();
+	assert.equal((await restarted).failed, true);
+	assert.deepEqual(statusAtClose, ["Pi Call is not running.", "Pi Call is not running."]);
+});
+
 test("only well-formed transcript data within the UTF-16 and line budgets crosses the pipe", async () => {
 	const fixture = createProcessFixture();
 	const startup = fixture.call.start();
@@ -172,30 +219,55 @@ test("graceful EOF shutdown does not signal the process group", async () => {
 	assert.deepEqual(fixture.groupSignals, []);
 });
 
-for (const reason of ["forced stop", "Bun crash"] as const) {
+for (const reason of ["forced stop", "server crash"] as const) {
 	test(`${reason} terminates the foreground proxy in the owned process group`, { skip: process.platform === "win32" }, async () => {
-		// Model a proxy that inherits the stdout pipe and would keep it open after its parent exits.
+		const evalArgs = process.versions.bun ? ["--config=/dev/null", "--no-env-file", "--no-install", "-e"] : ["-e"];
+		// The proxy signals that it is alive on the inherited pipe, which it would otherwise hold open.
+		const proxy = `
+			process.stdout.write(JSON.stringify({ type: 'ready', url: ${JSON.stringify(joinUrl)}, pid: process.pid, cwd: process.cwd() }) + '\\n');
+			setTimeout(() => {}, 8000);
+		`;
 		const program = `
 			const { spawn } = require('node:child_process');
-			spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 1, 2] });
-			process.stdout.write(${JSON.stringify(JSON.stringify({ type: "ready", url: joinUrl }) + "\n")}, () => {
-				if (process.argv[1] === 'Bun crash') process.exit(7);
-			});
+			spawn(process.execPath, ${JSON.stringify([...evalArgs, proxy])}, { stdio: ['ignore', 1, 2] });
+			process.stdin.once('data', () => process.exit(7));
 		`;
 		let closed!: Promise<unknown[]>;
+		let output = "";
+		let proxyPid: number | undefined;
 		const call = createCallProcess(() => {}, {
 			spawnChild: () => {
-				const handle = spawnCallChild(process.execPath, ["-e", program, reason]);
+				const handle = spawnCallChild(process.execPath, [...evalArgs, program]);
 				closed = once(handle.child, "close");
+				handle.child.stdout.on("data", chunk => { output += String(chunk); });
 				return handle;
 			},
+			startTimeoutMs: 3_000,
 			stopGraceMs: 20,
 		});
-		await call.start();
-		if (reason === "forced stop") void call.stop();
-		const result = await Promise.race([closed, once(AbortSignal.timeout(3_000), "abort").then(() => undefined)]);
-		assert.ok(result, "a surviving proxy kept the stdout pipe open");
-		assert.equal(call.status().url, undefined);
+		try {
+			assert.equal((await call.start()).url, joinUrl);
+			const proxyReady: { pid: number; cwd: string } = JSON.parse(output);
+			assert.ok(Number.isInteger(proxyReady.pid) && proxyReady.pid > 1);
+			proxyPid = proxyReady.pid;
+			assert.equal(proxyReady.cwd, realpathSync(appDirectory));
+			assert.equal(processIsRunning(proxyPid), true);
+
+			if (reason === "forced stop") void call.stop();
+			else call.send({ type: "context", messages: [] });
+			const deadline = AbortSignal.timeout(3_000);
+			const result = await Promise.race([closed, once(deadline, "abort").then(() => undefined)]);
+			assert.ok(result, "a surviving proxy kept the stdout pipe open");
+			assert.equal(call.status().url, undefined);
+			// Some runtimes can close their local stdout handle before the proxy has exited.
+			while (!deadline.aborted && processIsRunning(proxyPid)) await delay(10);
+			assert.equal(processIsRunning(proxyPid), false, "the proxy survived the server");
+		} finally {
+			if (proxyPid && processIsRunning(proxyPid)) {
+				try { process.kill(proxyPid, "SIGKILL"); } catch { /* Already gone. */ }
+			}
+			void call.stop();
+		}
 	});
 }
 
@@ -234,6 +306,22 @@ test("the child gets only operational environment settings and absolute paths", 
 		BUN_OPTIONS: "--env-file secrets", PI_CALL_TOKEN: "secret",
 	}), { PATH: "/safe/bin", HOME: "/safe", XDG_CONFIG_HOME: "/config" });
 });
+
+function processIsRunning(pid: number): boolean {
+	try {
+		if (process.platform === "linux") {
+			// An orphan can remain a zombie in a container without an init reaper.
+			const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+			return stat[stat.lastIndexOf(")") + 2] !== "Z";
+		}
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		const { code } = error as NodeJS.ErrnoException;
+		if (code === "ENOENT" || code === "ESRCH") return false;
+		throw error;
+	}
+}
 
 class FakeChild extends EventEmitter {
 	stdin = new PassThrough();

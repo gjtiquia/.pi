@@ -51,6 +51,9 @@ MATTERMOST_CHANNEL_ID=...
 
 for remote mode, the bot must be able to read and post in the configured channel. `MATTERMOST_CHANNEL_ID` is needed only for remote mode; the independent `read_mattermost_link` and `read_mattermost_attachment` tools need only the URL, token, and read access to the linked posts. They work when remote mode is off. restart pi or run `/reload`, then use `/remote status` to inspect remote mode, `/remote ping` to test the connection, and `/remote on` to enable it.
 
+[Pi Call](apps/pi-call/README.md) adds browser voice calls to a Pi session.
+For Pi Personal, follow the [Gateway integration plan](apps/pi-call/docs/plans/pi-personal-integration.md).
+
 ## Excalidraw+ reader
 
 ```bash

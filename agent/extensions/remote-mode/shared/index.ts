@@ -1,6 +1,7 @@
 import { catalogHelp, dispatchRemoteCommand, matchCommand, type CommandResult, type CommandDefinition } from "./core/command-router.js";
 import { stopAgent, sendAgentPrompt, STOP_USAGE, QUEUE_USAGE, STEER_USAGE } from "./hosted/agent-commands.js";
 import { runSkill, SKILL_USAGE } from "./hosted/skill-commands.js";
+import { createCallCommand } from "./hosted/call-commands.js";
 import { handleModelCommand } from "./hosted/model-commands.js";
 import { tokenStatus } from "./hosted/token-commands.js";
 import { runGit, GIT_USAGE } from "./standalone/git-commands.js";
@@ -9,7 +10,8 @@ import { diffReplies } from "./standalone/diff-replies.js";
 import { ramStatus } from "./standalone/ram-commands.js";
 import type { CommandHost } from "./host.js";
 
-export type { CommandHost, ModelHost, ModelRef, Effort, TokenEntry, TokenUsage, TokenSnapshot } from "./host.js";
+export type { CallAction, CommandHost, ModelHost, ModelRef, Effort, TokenEntry, TokenUsage, TokenSnapshot } from "./host.js";
+export { callActions } from "./hosted/call-commands.js";
 export type { CommandDefinition } from "./core/command-router.js";
 export {
  ActivityTracker,
@@ -77,6 +79,7 @@ export function registerSharedCommands(host: CommandHost, local: CommandDefiniti
    "set model": { args: "required", run: (args) => model(`set model ${args}`) },
    "set effort": { args: "required", run: (args) => model(`set effort ${args}`) },
   } },
+  createCallCommand(host),
   ...local,
  ];
  return definitions;

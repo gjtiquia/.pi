@@ -4,6 +4,9 @@ Talk to a running Pi session from Chrome on your phone.
 A realtime voice model handles the conversation and decides when to send requests to Pi.
 Keep talking while Pi works. It can report back without another prompt.
 
+Integrating another host? See [the host interface](#host-interface) and the
+[Pi Personal Mattermost integration plan](docs/plans/pi-personal-integration.md).
+
 ## Set up the Pi host
 
 Use Bun 1.4.4 or later and [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) with HTTPS enabled.
@@ -154,6 +157,25 @@ A missing receipt means delivery is unknown. Check before repeating a request.
 Long gaps between delegations can drop older turns with an omission note (60 turns or 20,000 characters).
 An individual request that exceeds the transport limits is rejected rather than silently cut.
 
+### Host interface
+
+Import [`createPiCall` and `formatCallStatus`](src/host/index.ts) from the app, not from the terminal extension.
+One instance belongs to one durable conversation. Creating it doesn't launch a process.
+
+- Supply [`PiCallHost`](src/host/session.ts): cheap synchronous `getState()`, current projected `getMessages(signal)`
+  on each join, and `submitPrompt({ id, text, delivery, signal })` for literal input.
+  The last two can be async. Check the signal before admitting work, not as a cancellation signal for a running turn.
+  Resolve on admission, not completion. Return `{ rejected: "safe reason" }` if you cannot accept it.
+- `await call.start(signal?)` starts or reuses the Bun child. `call.status()` only inspects it.
+  Both return a status for `formatCallStatus`. Await `call.stop()` before releasing the owner.
+  Optional `onClose()` runs when the child closes, including an unexpected exit. A browser hang-up does not stop the child.
+- Call `call.updateState()` on activity changes, `call.compacted()` after successful compaction,
+  and `call.publishResult(message)` for the settled, visible assistant reply.
+  The host owns routing and permissions. The app owns handoff formatting, validation, receipts and child cleanup.
+
+The [disposable-session fixture](src/host/index.test.ts) exercises two independent threads without Pi or Tailscale.
+The [terminal adapter](../../agent/extensions/remote-mode/call.ts) binds the same interface to one live Pi session.
+
 ### Implementation
 
 Pi Call adapts [OpenCode Mobile's iOS voice implementation](https://github.com/anomalyco/opencode-mobile/tree/9195418e93d6bd4b2845501688403cdb7d2b1b7f/ios/OpenCode/Voice)
@@ -165,5 +187,5 @@ for one fixed Pi session. See the [upstream license](NOTICE) and [parity notes](
   For OpenAI, it exchanges WebRTC offers for SDP answers. For Google and xAI, it mints short-lived WebSocket credentials.
   Audio connects directly to the provider. `pcm.ts` handles WebSocket capture and playout in the browser.
   The separate Pi WebSocket carries session messages, a heartbeat and setup. Long-lived keys stay on the host.
-- `src/protocol.ts` describes the messages. The owning extension uses private JSON lines over the child process pipes.
+- `src/protocol.ts` describes the messages. The host uses private JSON lines over the child process pipes.
   There is no separate session database or standalone daemon.

@@ -1,6 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { readFileSync } from "node:fs";
-import type { CallTranscript, PiRequest, ServerEvent, SessionEvent, SessionState, VoicePrompt } from "../protocol";
+import { MAX_CALL_MESSAGE_SIZE, parseTranscript, type PiRequest, type ServerEvent, type SessionEvent, type SessionState, type VoicePrompt } from "../protocol";
 import { voicePrompt } from "./voice-prompt";
 import { usesSocket } from "../providers";
 import { createCredentialAsync } from "./credentials";
@@ -74,7 +74,7 @@ export function createCallServer({
 		},
 		websocket: {
 			data: {} as Connection,
-			maxPayloadLength: 320 * 1024,
+			maxPayloadLength: MAX_CALL_MESSAGE_SIZE,
 			backpressureLimit: 256 * 1024,
 			closeOnBackpressureLimit: true,
 			idleTimeout: 40,
@@ -218,16 +218,6 @@ export function createCallServer({
 		disconnect(ws);
 		ws.close(1008);
 	}
-}
-
-// Match the extension's pipe budget, allowing room for speaker labels and the omission note.
-function parseTranscript(value: unknown): CallTranscript | undefined {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return;
-	if (!("userText" in value) || typeof value.userText !== "string" || value.userText.length > 21_000) return;
-	if (!("lines" in value) || !Array.isArray(value.lines) || value.lines.length > 61) return;
-	const lines = value.lines;
-	if (!lines.every(line => typeof line === "string") || lines.join("\n").length > 22_000) return;
-	return { userText: value.userText, lines };
 }
 
 function send(ws: Socket, event: ServerEvent) {

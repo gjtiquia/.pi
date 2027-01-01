@@ -528,7 +528,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		return binding.handlers[0]!;
 	}
 
-	const callCommand = registerCall(pi, ctx => {
+	const runCall = registerCall(pi, ctx => {
 		try { return discuss().status(ctx) === "Discuss mode: on"; }
 		catch { return false; }
 	});
@@ -543,7 +543,6 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		};
 		return [
 			reviewCommand(ctx.cwd),
-			callCommand(ctx, operationController?.signal),
 			{
 				name: "one-shot",
 				usage: ["!one-shot <prompt> — start an independent remote Pi in a new tmux window"],
@@ -698,6 +697,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 				thinkingLevel: ctx.thinkingLevel,
 				compacting,
 			}),
+			call: action => runCall(action, ctx, operationController?.signal),
 			discuss: { status: () => discuss().status(ctx), set: on => discuss().set(on, ctx) },
 		};
 		const result = await createCommandDispatcher(host, commandDefinitions(ctx))(message);

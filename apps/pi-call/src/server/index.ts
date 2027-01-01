@@ -3,7 +3,7 @@ import type { ChildEvent, SessionEvent } from "../protocol";
 import { createCallServer } from "./call-server";
 import { serveOnTailnet } from "./tailscale";
 
-// stdout is the private protocol with Pi, not a log. Only the extension starts this entry point.
+// stdout is the private protocol with the host, not a log. The host owns this process.
 function sendPi(event: ChildEvent) {
 	process.stdout.write(`${JSON.stringify(event)}\n`);
 }

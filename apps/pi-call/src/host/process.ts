@@ -2,16 +2,11 @@ import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { delimiter, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import type { ChildEvent, PiRequest, SessionEvent } from "../../../apps/pi-call/src/protocol.js";
+import { MAX_CALL_MESSAGE_SIZE, parseTranscript, type ChildEvent, type PiRequest, type SessionEvent } from "../protocol.js";
 
-export const appDirectory = fileURLToPath(new URL("../../../apps/pi-call/", import.meta.url));
+export const appDirectory = fileURLToPath(new URL("../../", import.meta.url));
 const START_TIMEOUT_MS = 15_000;
 const STOP_GRACE_MS = 2_000;
-// Room for framing, transcript, and JSON escaping (up to six characters per UTF-16 unit).
-const MAX_LINE_CHARS = 320 * 1024;
-const MAX_TRANSCRIPT_USER_CHARS = 21_000;
-const MAX_TRANSCRIPT_LINES = 61;
-const MAX_TRANSCRIPT_CHARS = 22_000;
 const MAX_PENDING_BYTES = 128 * 1024;
 
 type PromptRequest = Extract<PiRequest, { type: "prompt" }>;
@@ -34,6 +29,9 @@ type Options = {
 	spawnChild?: () => CallChildHandle;
 	startTimeoutMs?: number;
 	stopGraceMs?: number;
+	/** Revoke outstanding admissions before waiting for the process or its pipes to close. */
+	onDisconnect?: () => void;
+	onClose?: () => void;
 };
 
 const cancelled = { text: "Pi Call start cancelled.", failed: true };
@@ -65,7 +63,8 @@ export function createCallProcess(onRequest: (request: PiRequest) => void, optio
 		const { child } = handle;
 		let resolveReady!: RunningCall["resolveReady"];
 		const ready = new Promise<CallStatus>(resolve => { resolveReady = resolve; });
-		const closed = new Promise<void>(resolve => { child.once("close", () => resolve()); });
+		let resolveClosed!: () => void;
+		const closed = new Promise<void>(resolve => { resolveClosed = resolve; });
 		const current: RunningCall = { ...handle, ready, resolveReady, closed, stopping: false, exited: false };
 		call = current;
 
@@ -106,28 +105,31 @@ export function createCallProcess(onRequest: (request: PiRequest) => void, optio
 			if (current.stopping) return;
 			pending += chunk;
 			let newline: number;
-			while (!current.stopping && (newline = pending.indexOf("\n")) >= 0 && newline <= MAX_LINE_CHARS) {
+			while (!current.stopping && (newline = pending.indexOf("\n")) >= 0 && newline <= MAX_CALL_MESSAGE_SIZE) {
 				const line = pending.slice(0, newline);
 				pending = pending.slice(newline + 1);
 				receive(line);
 			}
-			if (pending.length > MAX_LINE_CHARS) {
+			if (pending.length > MAX_CALL_MESSAGE_SIZE) {
 				pending = "";
 				fail("Pi Call exceeded the server message limit.");
 			}
 		});
 		child.once("exit", code => {
 			current.exited = true;
-			current.links = undefined;
+			disconnect(current);
 			// Signal at exit, not close: a surviving proxy could keep the pipes open.
 			// A normal EOF shutdown already waits for the proxy in the server.
 			if (!current.stopping || code !== 0) takeProcessGroup(current)?.();
 			else current.killGroup = undefined;
 		});
 		child.once("close", () => {
+			disconnect(current);
 			clearTimeout(current.timer);
 			current.resolveReady({ text: "Pi Call server exited before it was ready.", failed: true });
 			if (call === current) call = undefined;
+			resolveClosed();
+			options.onClose?.();
 		});
 
 		// Only the initiating caller can cancel startup; a concurrent caller can stop waiting independently.
@@ -152,10 +154,16 @@ export function createCallProcess(onRequest: (request: PiRequest) => void, optio
 		current.child.stdin.write(`${JSON.stringify(event)}\n`);
 	}
 
+	function disconnect(current: RunningCall) {
+		if (!current.links) return;
+		current.links = undefined;
+		options.onDisconnect?.();
+	}
+
 	function endCall(current: RunningCall, outcome: CallStatus): void {
 		if (call !== current || current.stopping) return;
 		current.stopping = true;
-		current.links = undefined;
+		disconnect(current);
 		clearTimeout(current.timer);
 		current.resolveReady(outcome);
 		if (current.exited) return;
@@ -250,15 +258,6 @@ function parseChildEvent(line: string): ChildEvent | undefined {
 		const transcript = parseTranscript(event.transcript);
 		if (transcript) return { ...prompt, transcript };
 	}
-}
-
-function parseTranscript(value: unknown): PromptRequest["transcript"] {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return;
-	if (!("userText" in value) || typeof value.userText !== "string" || value.userText.length > MAX_TRANSCRIPT_USER_CHARS) return;
-	if (!("lines" in value) || !Array.isArray(value.lines) || value.lines.length > MAX_TRANSCRIPT_LINES) return;
-	const lines = value.lines;
-	if (!lines.every(line => typeof line === "string") || lines.join("\n").length > MAX_TRANSCRIPT_CHARS) return;
-	return { userText: value.userText, lines };
 }
 
 function parseCallUrl(value: string): string | undefined {

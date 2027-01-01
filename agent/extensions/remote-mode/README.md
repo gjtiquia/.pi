@@ -4,7 +4,10 @@ A global Pi extension that relays one Mattermost thread to the current Pi sessio
 
 ## Shared commands and downstream copy
 
-`shared/` is the canonical, copyable command implementation. Copy the **entire directory** (including `package.json` and tests) into the downstream `pi-personal` host; do not copy remote `index.ts` or implement a second parser. Internal imports never reach outside `shared/`.
+`shared/` is the canonical, copyable command implementation.
+Copy the **entire directory** (including `package.json` and tests) into the downstream `pi-personal` host.
+Also copy `agent/extensions/remote-run/display.ts` for the activity formatter, preserving its relative import.
+Do not copy remote `index.ts` or implement a second parser.
 
 - `activity/`: transport-neutral run/tool tracking plus shared status and Mattermost activity formatting, including complete multiline Bash and PowerShell commands.
 - `core/`: generic routing, usage, aliases, and catalog rendering.
@@ -27,6 +30,11 @@ Type exports include the command host/catalog types plus `ActivitySnapshot`, `Ac
 - `cwd: string`, `projectTrusted: boolean` are host-authorized execution context, not user input.
 - `isIdle()`, `hasPendingMessages()`, `abort()` (abort AND clear pending messages).
 - Optional `status()` returns human-readable live activity diagnostics for `!status`.
+- Optional `call(action)` handles `!call start`, `!call status` and `!call stop` for an existing conversation.
+  Without it, these actions report unavailability rather than becoming prompts. Help never opens a call or exposes its links.
+  The shared catalog includes the command, not the call server.
+  See [Pi Call's host interface](../../../apps/pi-call/README.md#host-interface)
+  and the [Pi Personal integration plan](../../../apps/pi-call/docs/plans/pi-personal-integration.md).
 - `compact(): Promise<void>` compacts the active Pi session, resolving only when finished and rejecting on failure. Bind it to `ctx.compact({ onComplete, onError })`; it requires a live session and must not be implemented by launching a separate Pi process. Shared `!compact this` / `!compress this` refuses to start while work or queued messages remain, since Pi's manual compaction otherwise aborts active work.
 - `sendUserMessage(prompt, options?)`, with optional `deliverAs: "steer" | "followUp"` and `expandPromptTemplates: boolean` fields. Shared logic decides idle/busy delivery and skill expansion.
 - `getSkills()` returns `{ name, description?, source }[]`; only `source === "skill"` is included.
