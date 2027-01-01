@@ -1,7 +1,7 @@
 # Pi Call
 
 Talk to a running Pi session from Chrome on your phone.
-A realtime voice model handles the conversation and sends coding requests to that session.
+A realtime voice model handles the conversation and decides when to send requests to Pi.
 Keep talking while Pi works. It can report back without another prompt.
 
 ## Set up the Pi host
@@ -60,6 +60,7 @@ Starting the server or opening the page doesn't contact a voice provider. Joinin
 4. Try “What's Pi working on?” or “Ask Pi to summarize the changes. Don't edit anything.”
    Ask to steer the current task, or say “queue this for after the current task” to send a follow-up.
 5. **Hang up** ends voice and releases the mic without cancelling Pi. Rejoin using the same link.
+   On Gemini, Realtime and Grok you can also say “hang up.” The app waits for the goodbye or six seconds.
    Use `/call stop` or `!call stop` to shut down the server and invalidate the link.
 
 `start` reuses an existing link. `status` retrieves it without starting anything. `help` shows usage.
@@ -77,8 +78,11 @@ Reloading, navigating the session tree or leaving the Pi session closes its serv
   Chrome allows microphone access on loopback. On another device, use the HTTPS link, not an HTTP tailnet IP.
 - The selected provider receives audio, project and session names, recent message excerpts, status and results.
   Text may contain sensitive information. Tool output, hidden reasoning and attachments are not included as separate inputs.
-- Casual conversation and captions stay outside Pi's transcript. Delegated prompts enter the normal session and can trigger tools.
-  Check work before relying on it. Speech can be misheard. Use `!discuss on` before joining for a discussion-only session.
+- **Delegating saves both sides of the conversation in Pi**, including intervening small talk or background speech.
+  The voice model can mishear you. Delegated requests use the normal session permissions and can trigger tools.
+- Rejoining in the same tab can share recent user speech with the selected provider, even if you switch providers.
+  The tab keeps only user lines from the last 12 lines or 2,000 characters in session storage, scoped to this server.
+  They are background for the new call, not a new request. Close the tab to discard this memory.
 - Interrupting the voice or hanging up does **not** abort submitted work. Use Escape in Pi or `!stop` in Mattermost for that.
 
 ### Troubleshooting
@@ -127,10 +131,33 @@ For an optional **live** check, follow [Call a session](#call-a-session) with a 
 Ask “Tell Pi to reply with just the word apricot,” check that Pi receives the forwarded request and listen for its result.
 This manual check can incur charges and is never run by the tests.
 
+### Voice prompts and handoff
+
+[VOICE.md](VOICE.md) is the voice model's prompt. [HANDOFF.md](HANDOFF.md) tells Pi how to read a delegation.
+Both load when you join. Hang up and rejoin to try a prompt edit, without rebuilding.
+
+- Keep the HTML section markers, the previous-call heading and the double-brace placeholders in `VOICE.md`.
+  The first section is for Gemini, OpenAI Realtime and Grok. GPT-Live uses the second.
+  Both get the shared sections. Session history and previous speech are separate background messages.
+- Keep the two single-line headers in `HANDOFF.md` separated by a blank line and preserve their opening sentences.
+  Pi gets the full header on first submission, after compaction or after a 30-minute gap. Otherwise it gets the shorter reminder.
+
+For example, after a conversation about SSE, “go ahead” can send Pi all three fields:
+
+- `instruction`: your transcribed words since the last submission, including the earlier constraints.
+- `voice`: the voice agent's interpretation, when available and different. It substitutes for missing caller text.
+- `transcript_delta`: the surrounding conversation with speaker labels, for context rather than extra commands.
+
+The app reserves words while waiting for a receipt. An accepted request doesn't repeat on the next turn.
+Rejected words stay available as context for “try again”, not instructions to retry automatically.
+A missing receipt means delivery is unknown. Check before repeating a request.
+Long gaps between delegations can drop older turns with an omission note (60 turns or 20,000 characters).
+An individual request that exceeds the transport limits is rejected rather than silently cut.
+
 ### Implementation
 
-Pi Call adapts [OpenCode Mobile's voice protocols](https://github.com/anomalyco/opencode-mobile/tree/dev/ios/OpenCode/Voice)
-for one fixed Pi session. See the [upstream license](NOTICE) for attribution.
+Pi Call adapts [OpenCode Mobile's iOS voice implementation](https://github.com/anomalyco/opencode-mobile/tree/9195418e93d6bd4b2845501688403cdb7d2b1b7f/ios/OpenCode/Voice)
+for one fixed Pi session. See the [upstream license](NOTICE) and [parity notes](PARITY.md).
 
 - `src/client/controller.ts` manages browser resources. `conversation.ts`, `gpt-live.ts`, `gemini.ts` and `grok.ts`
   handle provider-specific turns and delegation. `tools.ts` owns shared Pi delivery and captions.

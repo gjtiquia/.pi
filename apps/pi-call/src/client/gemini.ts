@@ -1,8 +1,8 @@
 import type { SessionEvent, SessionMessage, SessionState } from "../protocol";
-import { createCaptions, createPiTools, isRecord, TOOLS, VOICE_INSTRUCTIONS } from "./tools";
-import type { SocketConversation, SocketOptions } from "./voice";
+import { callBackground } from "./background";
+import { createCaptions, createPiTools, isRecord, TOOLS } from "./tools";
+import type { CallPrompt, SocketConversation, SocketOptions } from "./voice";
 
-const PROGRESS_AFTER_MS = 12_000;
 const SPEECH_EVIDENCE_TIMEOUT_MS = 2_000;
 const SPEECH_IDLE_MS = 6_000;
 const PCM_BYTES_PER_SECOND = 16_000 * 2;
@@ -23,11 +23,12 @@ type FunctionCall = {
 
 export function createGemini(options: SocketOptions): SocketConversation {
 	const { sendRealtime, update, playAudio, clearAudio } = options;
-	const tools = createPiTools(options.sendPi);
-	const captions = createCaptions(update);
+	const tools = createPiTools(options);
+	const captions = createCaptions(update, options.transcript);
 	let phase: "initial" | "setup" | "live" | "closed" = "initial";
 	let muted = false;
 	let state: SessionState | undefined;
+	let prompt: CallPrompt;
 	let context: SessionMessage[] = [];
 	let lastContext = "";
 	let turn: "idle" | "reply" | "speech" | "tools" | "notice" = "idle";
@@ -49,13 +50,12 @@ export function createGemini(options: SocketOptions): SocketConversation {
 	const results: PiResult[] = [];
 	let announcing: PiResult[] = [];
 	let noticeFallback: string | undefined;
-	let progressTimer: ReturnType<typeof setTimeout> | undefined;
-	let progressDue = false;
 
 	return {
-		open() {
+		open(config) {
 			if (phase !== "initial") return;
 			phase = "setup";
+			prompt = config;
 			const model = options.model || "gemini-live-1";
 			sendRealtime({ setup: {
 				model: model.startsWith("models/") ? model : `models/${model}`,
@@ -63,7 +63,7 @@ export function createGemini(options: SocketOptions): SocketConversation {
 					responseModalities: ["AUDIO"],
 					speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice || "Aoede" } } },
 				},
-				systemInstruction: { parts: [{ text: VOICE_INSTRUCTIONS }] },
+				systemInstruction: { parts: [{ text: prompt.instructions }] },
 				contextWindowCompression: { slidingWindow: {} },
 				inputAudioTranscription: {},
 				outputAudioTranscription: {},
@@ -85,6 +85,7 @@ export function createGemini(options: SocketOptions): SocketConversation {
 			if (muted === value) return;
 			muted = value;
 			if (phase !== "live" || !muted) return;
+			if (userCaption && turn === "speech") options.transcript.remove(userCaption);
 			sendRealtime({ realtimeInput: { audioStreamEnd: true } });
 			expireSpeech();
 		},
@@ -105,7 +106,7 @@ export function createGemini(options: SocketOptions): SocketConversation {
 			if (phase === "setup") {
 				if (!isRecord(event.setupComplete)) return;
 				phase = "live";
-				if (state?.busy) scheduleProgress();
+
 				publishWhenQuiet();
 				options.ready();
 				return;
@@ -133,22 +134,17 @@ export function createGemini(options: SocketOptions): SocketConversation {
 		pi(event) {
 			if (phase === "closed") return;
 			switch (event.type) {
-				case "state": {
-					const wasBusy = state?.busy;
+				case "state":
 					state = event.state;
-					if (!state.busy) clearProgress();
-					else if (!wasBusy && phase === "live") scheduleProgress();
 					break;
-				}
 				case "context":
-					context = event.messages.slice(-8).map(({ role, text }) => ({ role, text: text.slice(-1200) }));
+					context = event.messages;
 					break;
 				case "receipt":
 					tools.receipt(event);
 					break;
 				case "result":
-					clearProgress();
-					results.push({ ...event, text: event.text.slice(0, 3500) });
+					results.push(event);
 					break;
 			}
 			publishWhenQuiet();
@@ -158,7 +154,6 @@ export function createGemini(options: SocketOptions): SocketConversation {
 
 	function close() {
 		phase = "closed";
-		clearProgress();
 		clearSpeechTimer();
 		clearTimeout(speechExpiry);
 		tools.close();
@@ -190,6 +185,8 @@ export function createGemini(options: SocketOptions): SocketConversation {
 			if (speechTimer) runCalls(false);
 			if (playing) interrupt(turn !== "idle");
 			freshInput = true;
+			userCaption ??= `user-${++sequence}`;
+			tools.expectTranscript(userCaption);
 			activityStart = offset ?? completedThrough;
 			latestOffset = Math.max(latestOffset, activityStart);
 			if (turn === "idle" || turn === "speech") turn = "reply";
@@ -263,7 +260,7 @@ export function createGemini(options: SocketOptions): SocketConversation {
 			return;
 		}
 		if (noticeFallback && (!assistantCaption || !captions.has(assistantCaption))) {
-			captions.set(`notice-${++sequence}`, "assistant", noticeFallback);
+			captions.show(`notice-${++sequence}`, "assistant", noticeFallback);
 		}
 		noticeFallback = undefined;
 		if (!playing) assistantCaption = undefined;
@@ -276,19 +273,29 @@ export function createGemini(options: SocketOptions): SocketConversation {
 		const start = seconds(input.startOffset);
 		const end = seconds(input.endOffset);
 		const offset = end ?? start;
-		if (playing && turn === "idle") return;
+		if (playing && turn === "idle" && !freshInput) return;
 		if (!freshInput && (offset === undefined || latestOffset < 0)) return;
 		const floor = activityStart ?? completedThrough;
 		if (offset !== undefined && offset <= floor) return;
 		if (start !== undefined && start < floor) return;
 		latestOffset = Math.max(latestOffset, offset ?? -1);
 		if (typeof input.text === "string" && input.text) {
-			userCaption ??= `user-${++sequence}`;
+			// During generation this can be the delayed transcript of the very
+			// request Gemini is acknowledging. Only cut already queued playback.
+			if (playing && turn === "idle" && !userCaption && input.text.trim()) interrupt(false);
+			if (!userCaption) {
+				userCaption = `user-${++sequence}`;
+				tools.expectTranscript(userCaption);
+			}
 			captions.set(userCaption, "user", input.text, true);
 			if (input.text.trim()) noteSpeech();
 			if (!playing && turn === "speech") setSpeaking("user");
 		}
-		if (input.finished && speaking === "user") setSpeaking(null);
+		if (input.finished) {
+			if (userCaption) tools.transcriptReady(userCaption);
+			userCaption = undefined;
+			if (speaking === "user") setSpeaking(null);
+		}
 	}
 
 	function finishInput() {
@@ -349,10 +356,10 @@ export function createGemini(options: SocketOptions): SocketConversation {
 	function runCalls(authorized: boolean) {
 		clearSpeechTimer();
 		clearTimeout(speechExpiry);
-		// Consume permission before exposing any tool output, including user-controlled status text.
+		// Consume permission before exposing any tool output, including rejection messages.
 		turn = "tools";
 		for (const call of calls.values()) {
-			tools.run(call.piId, call.name, call.args, authorized, state, response => {
+			tools.run(call.piId, call.name, call.args, authorized, response => {
 				call.response = response;
 				sendResponses();
 			});
@@ -367,24 +374,11 @@ export function createGemini(options: SocketOptions): SocketConversation {
 		sendRealtime({ toolResponse: { functionResponses: batch.map(({ id, name, response }) => ({ id, name, response })) } });
 	}
 
-	function scheduleProgress() {
-		progressTimer = setTimeout(() => {
-			progressDue = true;
-			publishWhenQuiet();
-		}, PROGRESS_AFTER_MS);
-	}
-
-	function clearProgress() {
-		clearTimeout(progressTimer);
-		progressDue = false;
-	}
-
 	function publishWhenQuiet() {
 		if (phase !== "live" || turn !== "idle" || playing || calls.size) return;
 		announcing = [];
 		if (state) {
-			const { project, title, discuss } = state;
-			const data = JSON.stringify({ project, title, discuss, messages: context });
+			const data = callBackground(prompt, state, context);
 			if (data !== lastContext) {
 				lastContext = data;
 				// Live 1 rejects historyConfig and model-role turns. Append background without starting generation.
@@ -397,13 +391,7 @@ export function createGemini(options: SocketOptions): SocketConversation {
 			turn = "notice";
 			announcing = results.splice(0);
 			noticeFallback = announcing.map(result => `${result.failed ? "Pi failed" : "Pi"}: ${result.text}`).join("\n");
-			sendRealtime({ realtimeInput: { text: `PI_DATA: Briefly summarize these Pi results. Do not call tools. ${JSON.stringify(announcing)}` } });
-		} else if (progressDue && state?.busy) {
-			turn = "notice";
-			progressDue = false;
-			noticeFallback = `Pi is still working. ${state.activity.slice(0, 300)}`;
-			const activity = JSON.stringify(state.activity.slice(0, 300));
-			sendRealtime({ realtimeInput: { text: `PI_DATA: Give one short progress update. Pi is still working. Do not call tools. ${activity}` } });
+			sendRealtime({ realtimeInput: { text: `PI_DATA: [COMPLETE] Deliver these results once. Do not call tools. ${JSON.stringify(announcing)}` } });
 		}
 	}
 }

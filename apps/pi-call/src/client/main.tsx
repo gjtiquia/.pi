@@ -217,7 +217,8 @@ function ProviderPicker({ choices, choice, onSelect }: {
 			<p className="mt-1.5 text-right text-xs wrap-anywhere text-[#b8aec8]">{choice.model} · {choice.voice}</p>
 			<div className="mt-3 flex gap-2.5 border-t border-[#383044] pt-3 text-xs leading-relaxed text-[#bfb2cf]">
 				<ShieldCheck size={17} className="mt-px shrink-0 text-[#b79ce5]" aria-hidden="true" />
-				<p>Joining sends audio, recent Pi messages and results to {providers[choice.provider].label}. Speech can direct Pi. API charges may apply.
+				<p>Joining shares audio, recent Pi messages, results and previous call excerpts with {providers[choice.provider].label}.
+					Delegation saves both sides of the conversation in Pi and can trigger tools. API charges may apply.
 					{choice.provider === "gemini-live" && " Google may use free-tier data to improve its products."}</p>
 			</div>
 		</section>

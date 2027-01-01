@@ -1,7 +1,13 @@
-import type { PiRequest, SessionEvent } from "../protocol";
+import type { PiRequest, SessionEvent, VoicePrompt } from "../protocol";
+import type { VoiceTranscript } from "./transcript";
 import type { CallView } from "./view";
 
+export type CallPrompt = VoicePrompt & { previousCall?: string };
+
 export type ConversationOptions = {
+	transcript: VoiceTranscript;
+	// Hang up only this browser call after the last spoken response.
+	endAfterGoodbye(): void;
 	sendRealtime(event: Record<string, unknown>): void;
 	sendPi(event: Extract<PiRequest, { type: "prompt" }>): void;
 	ready(): void;
@@ -18,7 +24,7 @@ export type SocketOptions = ConversationOptions & {
 };
 
 export interface Conversation {
-	open(): void;
+	open(prompt: CallPrompt): void;
 	realtime(event: unknown): void;
 	pi(event: SessionEvent): void;
 	close(): void;

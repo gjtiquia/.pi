@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createLiveAnswerAsync } from "./gpt-live";
 
-const settings = { apiKey: "mock-key", model: "gpt-live-1.2", voice: "marin" };
+const settings = { apiKey: "mock-key", model: "gpt-live-1.2", voice: "marin", instructions: "Delegation policy: test instructions" };
 
 test("broker starts a client-delegated Live WebRTC session and returns only the SDP", async () => {
 	const requests: { url: string; init: RequestInit }[] = [];

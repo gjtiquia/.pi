@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { Type } from "typebox";
 import type { PiRequest, SessionEvent } from "../../../apps/pi-call/src/protocol.js";
 import { createCallProcess, type CallStatus } from "./call-process.js";
-import { callResult, recentCallContext, scrubCallText } from "./call-transcript.js";
+import { CALL_PROMPT_LABEL, callResult, formatCallHandoff, loadCallHandoffHeaders, recentCallContext, scrubCallText } from "./call-transcript.js";
 import type { CommandDefinition } from "./shared/index.js";
 
 const actions = {
@@ -14,6 +14,7 @@ const actions = {
 const actionNames = ["start", "status", "stop"] as const;
 const STATE_POLL_MS = 1_000;
 const MAX_PROMPT_CHARS = 8_000;
+const HEADER_LAPSE_MS = 30 * 60 * 1_000;
 const MAX_RECEIPTS = 128;
 
 type CallAction = typeof actionNames[number];
@@ -33,6 +34,8 @@ export function registerCall(
 	let discuss = false;
 	let compacting = false;
 	let navigatingTree = false;
+	let handoffHeaders: ReturnType<typeof loadCallHandoffHeaders> | undefined;
+	let lastHandoffAt: number | undefined;
 	let finalTurn: { url: string; entryId: string } | undefined;
 	const activeTools = new Set<string>();
 	const receipts = new Map<string, Receipt>();
@@ -120,7 +123,10 @@ export function registerCall(
 		navigatingTree = false;
 	});
 	pi.on("session_before_compact", () => setCompacting(true));
-	pi.on("session_compact", () => setCompacting(false));
+	pi.on("session_compact", () => {
+		lastHandoffAt = undefined;
+		setCompacting(false);
+	});
 	pi.on("session_compact_failed", () => setCompacting(false));
 	pi.on("session_info_changed", () => publishState());
 	pi.on("agent_start", () => {
@@ -187,6 +193,8 @@ export function registerCall(
 		lastState = undefined;
 		lastLeaf = undefined;
 		discuss = false;
+		handoffHeaders = undefined;
+		lastHandoffAt = undefined;
 		finalTurn = undefined;
 		receipts.clear();
 	}
@@ -229,6 +237,8 @@ export function registerCall(
 		const url = call.status().url;
 		if (!ctx || !url) return;
 		if (request.type === "subscribe") {
+			handoffHeaders = loadCallHandoffHeaders();
+			lastHandoffAt = undefined;
 			publishState(true);
 			call.send({ type: "context", messages: recentCallContext(ctx.sessionManager.buildSessionProjection().messages) });
 			return;
@@ -241,17 +251,26 @@ export function registerCall(
 		}
 		const unavailable = compacting ? "Wait for Pi's context compaction to finish before retrying."
 			: navigatingTree && !ctx.isIdle() ? "Wait for Pi's branch navigation or summary to finish before retrying." : undefined;
-		const issue = unavailable ?? invalidPromptReason(request.text);
+		const issue = unavailable ?? invalidPromptReason(request.text) ?? unsafePromptReason(request.transcript?.userText ?? "");
 		let accepted = false;
 		let text = issue ?? "Submitted to Pi; delivery is not confirmed.";
 		if (!issue) {
 			try {
+				let prompt = `${CALL_PROMPT_LABEL}\n\n${request.text}`;
+				const now = Date.now();
+				if (request.transcript) {
+					handoffHeaders ??= loadCallHandoffHeaders();
+					const needsFullHeader = lastHandoffAt === undefined || now - lastHandoffAt >= HEADER_LAPSE_MS;
+					const header = needsFullHeader ? handoffHeaders.full : handoffHeaders.continued;
+					prompt = formatCallHandoff(header, request.text, request.transcript);
+				}
 				// The normal session path keeps all Pi guards, including discuss mode. `sendUserMessage`
 				// returns void: the receipt acknowledges submission, not provider acceptance or completion.
-				pi.sendUserMessage(`[Forwarded Request from Call]\n\n${request.text}`, {
+				pi.sendUserMessage(prompt, {
 					expandPromptTemplates: false,
 					deliverAs: request.delivery === "steer" ? "steer" : "followUp",
 				});
+				if (request.transcript) lastHandoffAt = now;
 				accepted = true;
 			} catch {
 				text = "Pi could not accept the prompt.";
@@ -285,6 +304,10 @@ function formatCallStatus(status: CallStatus): string {
 
 function invalidPromptReason(text: string): string | undefined {
 	if (!text.trim() || text.length > MAX_PROMPT_CHARS) return "Send non-empty text of up to 8,000 characters.";
+	return unsafePromptReason(text);
+}
+
+function unsafePromptReason(text: string): string | undefined {
 	if (/^\s*[!/]/.test(text) || text.includes("!{")) return "Commands are not supported in call prompts.";
 	if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return "Control characters are not supported in call prompts.";
 }

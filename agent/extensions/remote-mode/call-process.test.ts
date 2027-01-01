@@ -93,6 +93,45 @@ test("stopping prevents stale requests and waits for close before starting a new
 	assert.equal(fixture.call.status().url, undefined);
 });
 
+test("only well-formed transcript data within the UTF-16 and line budgets crosses the pipe", async () => {
+	const fixture = createProcessFixture();
+	const startup = fixture.call.start();
+	const child = fixture.children[0]!;
+	child.emitLine({ type: "ready", url: joinUrl });
+	await startup;
+
+	const prompt = { type: "prompt", id: "structured", text: "On it", delivery: "queue" };
+	const userText = "\n".repeat(21_000);
+	const lines = ["\n".repeat(22_000 - 60), ...Array<string>(60).fill("")];
+	const valid = { ...prompt, transcript: { userText, lines } };
+	assert.ok(JSON.stringify(valid).length > 64 * 1024);
+	child.emitLine(valid);
+	for (const transcript of [
+		null, [], {}, { userText: 12, lines: [] }, { userText: "go", lines: "user: go" }, { userText: "go", lines: [12] },
+		{ userText: "💬".repeat(10_501), lines: [] },
+		{ userText, lines: [...lines, ""] },
+		{ userText, lines: ["x".repeat(22_000), ""] },
+	]) child.emitLine({ ...prompt, transcript });
+	const plain = { ...prompt, id: "plain", text: "Keep going" };
+	child.emitLine(plain);
+	assert.deepEqual(fixture.requests, [valid, plain]);
+	child.close();
+});
+
+test("an oversized JSON line stops the child without forwarding buffered requests", async () => {
+	const fixture = createProcessFixture();
+	const startup = fixture.call.start();
+	const child = fixture.children[0]!;
+	child.emitLine({ type: "ready", url: joinUrl });
+	await startup;
+	child.stdout.write(" ".repeat(320 * 1024));
+	assert.equal(child.stdin.writableEnded, false);
+	child.stdout.write(' \n{"type":"subscribe"}\n');
+	assert.equal(child.stdin.writableEnded, true);
+	assert.deepEqual(fixture.requests, []);
+	child.close();
+});
+
 test("cancelling a second start waiter leaves the original startup running", async () => {
 	const fixture = createProcessFixture();
 	const original = fixture.call.start();

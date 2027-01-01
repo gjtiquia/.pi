@@ -1,24 +1,27 @@
 import type { SessionEvent, SessionMessage, SessionState } from "../protocol";
-import { createCaptions, createPiTools, isRecord, TOOLS, VOICE_INSTRUCTIONS } from "./tools";
+import { callBackground } from "./background";
+import { createCaptions, createPiTools, isRecord, TOOLS } from "./tools";
 import type { CallView } from "./view";
-import type { Conversation, ConversationOptions } from "./voice";
+import type { CallPrompt, Conversation, ConversationOptions } from "./voice";
 
 type PiResult = Extract<SessionEvent, { type: "result" }>;
 
-const PROGRESS_AFTER_MS = 12_000;
-
-export function createConversation({ sendRealtime, sendPi, ready, update, fail }: ConversationOptions): Conversation {
+export function createConversation(options: ConversationOptions): Conversation {
+	const { sendRealtime, ready, update, fail } = options;
 	let opened = false;
 	let configured = false;
 	let closed = false;
 	let state: SessionState | undefined;
+	let prompt: CallPrompt;
 	let context: SessionMessage[] = [];
 	let lastContext = "";
 	let withCaptions = true;
-	const captions = createCaptions(update);
-	const tools = createPiTools(sendPi);
+	const captions = createCaptions(update, options.transcript);
+	const tools = createPiTools(options);
 	let speaking: CallView["speaking"] = null;
 	let userSpeaking = false;
+	let muted = false;
+	let mutedTurn: string | undefined;
 	let uncommittedTurn: string | undefined;
 	let userReplyDue = false;
 	let responseRequested = false;
@@ -31,16 +34,14 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 	let interruptedResponse: string | undefined;
 	let toolReplyDue = false;
 	const results: PiResult[] = [];
-	let progressTimer: ReturnType<typeof setTimeout> | undefined;
-	let progressDue = false;
 
 	return {
-		open() {
+		open(config) {
 			if (opened || closed) return;
 
 			opened = true;
+			prompt = config;
 			configure();
-			if (state?.busy) scheduleProgress();
 		},
 		realtime(event: unknown) {
 			if (!opened || closed || !isRecord(event)) return;
@@ -67,13 +68,17 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 				case "input_audio_buffer.speech_started":
 					userSpeaking = true;
 					uncommittedTurn = stringField(event, "item_id");
+					if (muted) mutedTurn = uncommittedTurn;
 					// Speech can arrive before response.created, when VAD has no response to cancel yet.
 					mayDelegate = false;
 					superseded = responseRequested || !!activeResponse;
 					interruptedResponse = playingResponse ?? activeResponse;
 					if (announcing) repeatNotice = true;
 					announcing = false;
-					if (uncommittedTurn) captions.set(uncommittedTurn, "user", "");
+					if (uncommittedTurn) {
+						if (withCaptions && !muted) tools.expectTranscript(uncommittedTurn);
+						captions.set(uncommittedTurn, "user", "");
+					}
 					updateSpeaking();
 					break;
 				case "input_audio_buffer.speech_stopped":
@@ -84,13 +89,19 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 					const itemId = stringField(event, "item_id");
 					if (itemId && !captions.has(itemId)) captions.set(itemId, "user", "");
 					if (itemId === uncommittedTurn) uncommittedTurn = undefined;
-					userReplyDue = configured;
+					userReplyDue = configured && !muted && (!mutedTurn || itemId !== mutedTurn);
+					if (!userReplyDue && itemId) options.transcript.remove(itemId);
+					mutedTurn = undefined;
 					respondWhenQuiet();
 					break;
 				}
 				case "conversation.item.input_audio_transcription.failed": {
 					const id = stringField(event, "item_id");
-					if (id) captions.set(id, "user", "[Caption unavailable]");
+					if (id) {
+						options.transcript.remove(id);
+						captions.show(id, "user", "[Caption unavailable]");
+						tools.transcriptReady(id);
+					}
 					break;
 				}
 				case "conversation.item.input_audio_transcription.delta":
@@ -169,33 +180,37 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 			if (closed) return;
 
 			switch (event.type) {
-				case "state": {
-					const wasBusy = state?.busy;
+				case "state":
 					state = event.state;
 					publishContext();
-					if (!state.busy) clearProgress();
-					else if (opened && !wasBusy) scheduleProgress();
 					break;
-				}
 				case "context":
-					context = event.messages.slice(-8).map(({ role, text }) => ({ role, text: text.slice(-1200) }));
+					context = event.messages;
 					publishContext();
 					break;
 				case "receipt":
 					tools.receipt(event);
 					break;
 				case "result":
-					clearProgress();
-					results.push({ ...event, text: event.text.slice(0, 3500) });
+					results.push(event);
 					respondWhenQuiet();
 					break;
 			}
+		},
+		setMuted(value) {
+			muted = value;
+			if (!value) return;
+			if (uncommittedTurn) {
+				mutedTurn = uncommittedTurn;
+				options.transcript.remove(uncommittedTurn);
+			}
+			userReplyDue = false;
+			mayDelegate = false;
 		},
 		close() {
 			if (closed) return;
 
 			closed = true;
-			clearProgress();
 			tools.close();
 			results.length = 0;
 			captions.clear();
@@ -218,11 +233,11 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 			type: "session.update",
 			event_id: withCaptions ? "configure_voice" : "configure_without_captions",
 			session: {
-				type: "realtime", instructions: VOICE_INSTRUCTIONS, output_modalities: ["audio"],
+				type: "realtime", instructions: prompt.instructions, output_modalities: ["audio"],
 				tool_choice: "auto", tools: TOOLS,
 				audio: { input: {
 					transcription: withCaptions ? { model: "gpt-live-transcribe", languages: ["en"] } : null,
-					turn_detection: { type: "semantic_vad", create_response: false, interrupt_response: true },
+					turn_detection: { type: "semantic_vad", eagerness: "low", create_response: false, interrupt_response: true },
 				} },
 			},
 		});
@@ -230,12 +245,10 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 
 	function publishContext() {
 		if (!configured || !state) return;
-		const { project, title, discuss } = state;
-		const session = { project, title, discuss, messages: context };
-		const next = JSON.stringify(session);
+		const next = callBackground(prompt, state, context);
 		if (next === lastContext) return;
 		lastContext = next;
-		addPiNotice("Background only, not a request", session);
+		addPiNotice("Background only, not a request", next);
 	}
 
 	function updateSpeaking() {
@@ -250,7 +263,9 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 		const id = stringField(event, "item_id");
 		const delta = stringField(event, "delta");
 		const text = delta ?? stringField(event, "transcript");
+		if (role === "user" && (muted || (mutedTurn && id === mutedTurn))) return;
 		if (id && text !== undefined) captions.set(id, role, text, delta !== undefined);
+		if (id && role === "user" && event.type === "conversation.item.input_audio_transcription.completed") tools.transcriptReady(id);
 	}
 
 	function handleTool(item: unknown) {
@@ -259,29 +274,14 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 		const callId = stringField(item, "call_id");
 		if (!callId) return;
 		const authorized = mayDelegate && !superseded;
-		tools.run(callId, item.name, parseArguments(item.arguments), authorized, state, output => {
+		tools.run(callId, item.name, parseArguments(item.arguments), authorized, output => {
 			sendRealtime({
 				type: "conversation.item.create",
 				item: { type: "function_call_output", call_id: callId, output: JSON.stringify(output) },
 			});
-			if (authorized) toolReplyDue = true;
+			if (authorized && output.accepted !== true) toolReplyDue = true;
 			respondWhenQuiet();
 		});
-	}
-
-	function scheduleProgress() {
-		clearProgress();
-		progressTimer = setTimeout(() => {
-			progressTimer = undefined;
-			progressDue = true;
-			respondWhenQuiet();
-		}, PROGRESS_AFTER_MS);
-	}
-
-	function clearProgress() {
-		clearTimeout(progressTimer);
-		progressTimer = undefined;
-		progressDue = false;
 	}
 
 	function respondWhenQuiet() {
@@ -292,8 +292,7 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 		// Never introduce raw Pi results into a tool-enabled response. Let the user's
 		// current turn finish first, then announce in a separate, tools-off turn.
 		const hasResults = !replyToUser && (results.length > 0 || repeatNotice);
-		const announceProgress = progressDue && state?.busy && !replyToUser && !replyToTools && !hasResults && !tools.hasPending;
-		if (!replyToUser && !replyToTools && !hasResults && !announceProgress) return;
+		if (!replyToUser && !replyToTools && !hasResults) return;
 
 		responseRequested = true;
 		mayDelegate = replyToUser;
@@ -302,12 +301,9 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 		userReplyDue = false;
 		if (replyToTools) toolReplyDue = false;
 		if (hasResults) {
-			const label = repeatNotice ? "Summarize the last interrupted Pi result and any new results" : "Summarize these Pi results briefly";
+			const label = repeatNotice ? "[COMPLETE] Deliver the last interrupted Pi result and any new results" : "[COMPLETE] Deliver these Pi results once";
 			repeatNotice = false;
 			addPiNotice(label, results.splice(0));
-		} else if (announceProgress) {
-			progressDue = false;
-			addPiNotice("Give one short progress update; Pi is still working", { activity: state?.activity.slice(0, 300) });
 		}
 		sendRealtime(replyToUser ? { type: "response.create" } : { type: "response.create", response: { tool_choice: "none" } });
 	}
@@ -315,7 +311,7 @@ export function createConversation({ sendRealtime, sendPi, ready, update, fail }
 	function addPiNotice(label: string, data: unknown) {
 		sendRealtime({
 			type: "conversation.item.create",
-			item: { type: "message", role: "user", content: [{ type: "input_text", text: `PI_DATA: ${label}. ${JSON.stringify(data)}` }] },
+			item: { type: "message", role: "user", content: [{ type: "input_text", text: `PI_DATA: ${label}. ${typeof data === "string" ? data : JSON.stringify(data)}` }] },
 		});
 	}
 }

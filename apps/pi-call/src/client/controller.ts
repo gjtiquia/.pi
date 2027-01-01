@@ -1,9 +1,11 @@
 import type { ClientEvent, ServerEvent } from "../protocol";
 import { usesSocket, type VoiceChoice } from "../providers";
+import { rememberCall, withPreviousCall } from "./background";
 import { createConversation } from "./conversation";
 import { createGptLive } from "./gpt-live";
 import { createSocketCall } from "./socket-call";
-import type { Conversation, ConversationOptions } from "./voice";
+import { VoiceTranscript } from "./transcript";
+import type { CallPrompt, Conversation, ConversationOptions } from "./voice";
 import type { CallController, CallView } from "./view";
 
 const connectTimeoutMs = 45_000;
@@ -14,6 +16,10 @@ const initialView: CallView = { phase: "idle", muted: false, speaking: null, cap
 type CallAttempt = {
 	stop: AbortController;
 	receipts: Map<string, string>;
+	transcript: VoiceTranscript;
+	prompt?: CallPrompt;
+	goodbyeTimeout?: number;
+	playingGoodbye?: boolean;
 	heartbeatTimeout?: number;
 	socket?: WebSocket;
 	rtc?: Conversation;
@@ -64,13 +70,18 @@ export function createCallController(socketCall = createSocketCall): CallControl
 			return;
 		}
 
-		const call: CallAttempt = { stop: new AbortController(), receipts: new Map() };
+		const call: CallAttempt = { stop: new AbortController(), receipts: new Map(), transcript: new VoiceTranscript() };
 		const { signal } = call.stop;
 		const fail = (message: string) => finish(call, "error", message);
 		active = call;
 		publish({ ...initialView, phase: "connecting" });
 
 		const controls: Omit<ConversationOptions, "sendRealtime"> = {
+			transcript: call.transcript,
+			endAfterGoodbye() {
+				if (active !== call || call.goodbyeTimeout !== undefined) return;
+				call.goodbyeTimeout = window.setTimeout(() => finish(call, "ended"), 6_000);
+			},
 			sendPi(event) {
 				// Pi retains receipts across rejoins. Never let a recycled provider tool ID
 				// satisfy a new request or a late receipt acknowledge another call.
@@ -79,7 +90,13 @@ export function createCallController(socketCall = createSocketCall): CallControl
 				call.receipts.set(id, event.id);
 				sendPi(call, { ...event, id });
 			},
-			update: (patch) => { if (active === call) update(patch); },
+			update(patch) {
+				if (active !== call) return;
+				update(patch);
+				if (call.goodbyeTimeout === undefined) return;
+				if (patch.speaking === "assistant") call.playingGoodbye = true;
+				if (call.playingGoodbye && patch.speaking === null) finish(call, "ended");
+			},
 			ready() {
 				if (active !== call || !call.microphone || view.phase !== "connecting") return;
 
@@ -156,12 +173,14 @@ export function createCallController(socketCall = createSocketCall): CallControl
 					if (view.phase === "live") watchConnection(call);
 					break;
 				case "credential":
-					call.streaming?.connect(event.secret);
+					call.prompt = withPreviousCall(event.prompt);
+					call.streaming?.connect(event.secret, call.prompt);
 					break;
 				case "answer":
 					if (!call.peer || !call.isAwaitingAnswer) return;
 
 					call.isAwaitingAnswer = false;
+					call.prompt = withPreviousCall(event.prompt);
 					void call.peer.setRemoteDescription({ type: "answer", sdp: event.sdp }).catch(() => {
 						finish(call, "error", "Couldn't connect call audio. Try joining again.");
 					});
@@ -251,7 +270,8 @@ export function createCallController(socketCall = createSocketCall): CallControl
 			channel.addEventListener("close", failAudio, { signal });
 			channel.addEventListener("open", () => {
 				try {
-					call.rtc?.open();
+					if (!call.prompt) return failAudio();
+					call.rtc?.open(call.prompt);
 				} catch {
 					failAudio();
 				}
@@ -301,9 +321,11 @@ export function createCallController(socketCall = createSocketCall): CallControl
 		if (active !== call) return;
 
 		active = undefined;
+		window.clearTimeout(call.goodbyeTimeout);
 		// GPT-Live sends session.close before the WebRTC listeners and channel go away.
 		call.rtc?.close();
 		call.streaming?.close();
+		if (call.prompt && view.phase === "live") rememberCall(call.prompt.continuityId, call.transcript.lines);
 		call.stop.abort();
 		window.clearTimeout(call.connectTimeout);
 		window.clearTimeout(call.heartbeatTimeout);

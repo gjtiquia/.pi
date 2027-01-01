@@ -12,6 +12,15 @@ export type SessionState = {
 
 export type SessionMessage = { role: "user" | "assistant"; text: string };
 
+export type VoicePrompt = {
+	instructions: string;
+	sessionIntro: string;
+	previousIntro: string;
+	continuityId: string;
+};
+
+export type CallTranscript = { userText: string; lines: string[] };
+
 export type SessionEvent =
 	| { type: "state"; state: SessionState }
 	| { type: "context"; messages: SessionMessage[] }
@@ -20,7 +29,7 @@ export type SessionEvent =
 
 export type PiRequest =
 	| { type: "subscribe" }
-	| { type: "prompt"; id: string; text: string; delivery: "steer" | "queue" };
+	| { type: "prompt"; id: string; text: string; delivery: "steer" | "queue"; transcript?: CallTranscript };
 
 // stdin: SessionEvent, stdout: ChildEvent. Closing stdin stops the child.
 export type ChildEvent = PiRequest | { type: "ready"; url: string; localPort?: number } | { type: "error"; message: string };
@@ -33,7 +42,7 @@ export type ClientEvent =
 	| Extract<PiRequest, { type: "prompt" }>;
 
 export type ServerEvent = SessionEvent
-	| { type: "answer"; sdp: string }
-	| { type: "credential"; secret: string }
+	| { type: "answer"; sdp: string; prompt: VoicePrompt }
+	| { type: "credential"; secret: string; prompt: VoicePrompt }
 	| { type: "heartbeat" }
 	| { type: "error"; message: string };

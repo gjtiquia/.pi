@@ -4,12 +4,17 @@ import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { ChildEvent, PiRequest, SessionEvent } from "../../../apps/pi-call/src/protocol.js";
 
-const appDirectory = fileURLToPath(new URL("../../../apps/pi-call/", import.meta.url));
+export const appDirectory = fileURLToPath(new URL("../../../apps/pi-call/", import.meta.url));
 const START_TIMEOUT_MS = 15_000;
 const STOP_GRACE_MS = 2_000;
-const MAX_LINE_CHARS = 64 * 1024;
+// Room for framing, transcript, and JSON escaping (up to six characters per UTF-16 unit).
+const MAX_LINE_CHARS = 320 * 1024;
+const MAX_TRANSCRIPT_USER_CHARS = 21_000;
+const MAX_TRANSCRIPT_LINES = 61;
+const MAX_TRANSCRIPT_CHARS = 22_000;
 const MAX_PENDING_BYTES = 128 * 1024;
 
+type PromptRequest = Extract<PiRequest, { type: "prompt" }>;
 type CallLinks = { url: string; localUrl?: string };
 export type CallStatus = { text: string; failed?: boolean } & Partial<CallLinks>;
 
@@ -240,8 +245,20 @@ function parseChildEvent(line: string): ChildEvent | undefined {
 	}
 	if (event.type === "prompt" && "id" in event && typeof event.id === "string" && event.id.length > 0 && event.id.length <= 128 &&
 		"text" in event && typeof event.text === "string" && "delivery" in event && (event.delivery === "steer" || event.delivery === "queue")) {
-		return { type: "prompt", id: event.id, text: event.text, delivery: event.delivery };
+		const prompt: PromptRequest = { type: "prompt", id: event.id, text: event.text, delivery: event.delivery };
+		if (!("transcript" in event)) return prompt;
+		const transcript = parseTranscript(event.transcript);
+		if (transcript) return { ...prompt, transcript };
 	}
+}
+
+function parseTranscript(value: unknown): PromptRequest["transcript"] {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return;
+	if (!("userText" in value) || typeof value.userText !== "string" || value.userText.length > MAX_TRANSCRIPT_USER_CHARS) return;
+	if (!("lines" in value) || !Array.isArray(value.lines) || value.lines.length > MAX_TRANSCRIPT_LINES) return;
+	const lines = value.lines;
+	if (!lines.every(line => typeof line === "string") || lines.join("\n").length > MAX_TRANSCRIPT_CHARS) return;
+	return { userText: value.userText, lines };
 }
 
 function parseCallUrl(value: string): string | undefined {

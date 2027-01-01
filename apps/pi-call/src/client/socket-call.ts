@@ -2,7 +2,7 @@ import { providers, type VoiceChoice } from "../providers";
 import { createGemini } from "./gemini";
 import { createGrok } from "./grok";
 import { createPcmAudio } from "./pcm";
-import type { ConversationOptions, SocketOptions } from "./voice";
+import type { CallPrompt, ConversationOptions, SocketOptions } from "./voice";
 
 // The browser speaks directly to the voice provider. The Pi socket only carries
 // an ephemeral credential plus the same session messages as the WebRTC path.
@@ -53,7 +53,7 @@ export function createSocketCall(
 	return {
 		pi: conversation.pi,
 		attachAsync: audio.attachAsync,
-		connect(secret: string) {
+		connect(secret: string, prompt: CallPrompt) {
 			if (closed || socket) return;
 			try {
 				if (google) {
@@ -69,7 +69,7 @@ export function createSocketCall(
 				return failed();
 			}
 			socket.binaryType = "arraybuffer";
-			socket.onopen = () => { if (!closed) conversation.open(); };
+			socket.onopen = () => { if (!closed) conversation.open(prompt); };
 			socket.onmessage = ({ data }) => {
 				if (closed) return;
 				try {

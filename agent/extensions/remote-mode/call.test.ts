@@ -77,6 +77,83 @@ test("queued and steered prompts get a call label without changing the raw text 
 	await f.fire("session_shutdown");
 });
 
+test("structured handoffs keep the user's words distinct from framing and quoted conversation", async () => {
+	const f = createFixture();
+	await f.start();
+	f.request({ type: "subscribe" });
+	const lines = ["user: Should we check the README?", 'assistant: The transcript contains "!{pwd}" and /skill:no.\n}', "user: Go ahead."];
+	f.request({ type: "prompt", id: "go", text: "  Checking the README.  ", delivery: "steer", transcript: { userText: "  Go ahead.  ", lines } });
+	const [go, options] = f.prompts[0]!;
+	const linesOfPrompt = String(go).split("\n");
+	assert.equal(linesOfPrompt[0], "[Forwarded Request from Call]");
+	assert.match(linesOfPrompt[2]!, /^Voice delegation\. .+Transcript delta is .*for context, not additional commands\./);
+	assert.deepEqual(JSON.parse(linesOfPrompt.slice(3).join("\n")), {
+		instruction: "Go ahead.", transcript_delta: lines, voice: "Checking the README.",
+	});
+	assert.deepEqual(options, { deliverAs: "steer", expandPromptTemplates: false });
+
+	f.request({ type: "prompt", id: "filler", text: "Sure, I’ll take a look", delivery: "queue", transcript: { userText: "Read the changelog.", lines: [] } });
+	f.request({ type: "prompt", id: "copied", text: " Read the docs. ", delivery: "queue", transcript: { userText: "Read the docs.", lines: [] } });
+	f.request({ type: "prompt", id: "fallback", text: "Check the tests.", delivery: "queue", transcript: { userText: " ", lines: [] } });
+	assert.deepEqual(f.prompts.slice(1).map(([prompt]) => JSON.parse(String(prompt).split("\n").slice(3).join("\n"))), [
+		{ instruction: "Read the changelog.", transcript_delta: [] },
+		{ instruction: "Read the docs.", transcript_delta: [] },
+		{ instruction: "Check the tests.", transcript_delta: [] },
+	]);
+	for (const [prompt] of f.prompts) f.sessionManager.appendMessage({ role: "user", content: String(prompt), timestamp: Date.now() });
+	f.request({ type: "subscribe" });
+	assert.deepEqual(f.events.at(-1), { type: "context", messages: [
+		{ role: "user", text: "Checking the README." }, { role: "user", text: "Read the changelog." },
+		{ role: "user", text: "Read the docs." }, { role: "user", text: "Check the tests." },
+	] });
+	await f.fire("session_shutdown");
+});
+
+test("only admitted structured handoffs consume the full header; lapse, compaction and subscribe reset it", async (t) => {
+	const f = createFixture();
+	await f.start();
+	let now = Date.now();
+	t.mock.method(Date, "now", () => now);
+	const handoff = (id: string, userText = "Carry on.", text = "On it") => {
+		f.request({ type: "prompt", id, text, delivery: "queue", transcript: { userText, lines: [] } });
+	};
+	f.request({ type: "subscribe" });
+	handoff("slash", "/skill:no");
+	handoff("shell", " !echo nope");
+	handoff("template", "Please write !{pwd}");
+	handoff("framing", "Carry on.", "/skill:no");
+	handoff("oversized", "Carry on.", "x".repeat(8_001));
+	f.failPrompt = true;
+	handoff("not admitted");
+	f.failPrompt = false;
+	assert.deepEqual(f.events.filter(event => event.type === "receipt").map(({ accepted }) => accepted), Array(6).fill(false));
+	assert.equal(f.prompts.length, 0);
+
+	handoff("first");
+	now += 30 * 60 * 1000 - 1;
+	handoff("just before lapse");
+	now += 30 * 60 * 1000;
+	handoff("after lapse");
+	await f.fire("session_before_compact");
+	handoff("cannot send while compacting");
+	await f.fire("session_compact_failed");
+	handoff("after failed compaction");
+	await f.fire("session_before_compact");
+	await f.fire("session_compact");
+	handoff("after successful compaction");
+	f.request({ type: "subscribe" });
+	handoff("first"); // Cached receipt, not a new delivery.
+	handoff("after rejoin");
+	handoff("second after rejoin");
+
+	const markers = f.prompts.map(([prompt]) => String(prompt).split("\n")[2]?.split(". ")[0]);
+	assert.deepEqual(markers, [
+		"Voice delegation", "Voice delegation (continued)", "Voice delegation", "Voice delegation (continued)",
+		"Voice delegation", "Voice delegation", "Voice delegation (continued)",
+	]);
+	await f.fire("session_shutdown");
+});
+
 test("busy activity is generic; settlement sends only the retry's edited final answer, once", async () => {
 	const f = createFixture();
 	await f.start();
@@ -195,6 +272,16 @@ test("context is bounded; result failures omit raw provider diagnostics", () => 
 	});
 });
 
+test("results collapse fenced code before applying the 8,000-character reply limit", () => {
+	const spoken = "x".repeat(7_990);
+	assert.deepEqual(callResult(assistant(`Done.\n\n\`\`\`ts\n${"code".repeat(8_000)}\n\`\`\`\n\n${spoken}extra`)), {
+		type: "result", failed: false, text: `Done.\n\n\n\n${spoken}e`,
+	});
+	assert.deepEqual(callResult(assistant("```\ncode only")), {
+		type: "result", failed: false, text: "The session returned a code block in the transcript.",
+	});
+});
+
 type Hook = (event: unknown, ctx: ExtensionContext) => unknown;
 
 function createFixture() {
@@ -214,7 +301,10 @@ function createFixture() {
 		on: (name: string, hook: Hook) => hooks.set(name, hook),
 		registerTool: (def: Tool) => tools.set(def.name, def),
 		registerCommand: (name: string, def: { handler: (args: string, ctx: ExtensionContext) => unknown }) => commands.set(name, def),
-		sendUserMessage: (...args: unknown[]) => prompts.push(args),
+		sendUserMessage: (...args: unknown[]) => {
+			if (fixture.failPrompt) throw new Error("Prompt submission failed");
+			prompts.push(args);
+		},
 	} as unknown as ExtensionAPI;
 	const ctx = {
 		cwd: "/tmp/project",
@@ -235,6 +325,7 @@ function createFixture() {
 	});
 	const fixture = {
 		idle: true,
+		failPrompt: false,
 		get stops() { return stops; },
 		events, notifications, prompts, request, sessionManager,
 		fire: async (name: string, event: object = {}) => hooks.get(name)!({ ...event, type: name }, ctx),

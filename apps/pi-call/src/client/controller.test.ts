@@ -1,3 +1,4 @@
+import { testPrompt } from "../../tests/voice.fixture";
 import { afterEach, beforeEach, expect, mock, test, vi } from "bun:test";
 import type { ClientEvent, ServerEvent } from "../protocol";
 import { createCallController } from "./controller";
@@ -165,7 +166,7 @@ test("joins before preparing media, waits for session configuration, and cleans 
 	expect(controller.getSnapshot()).toMatchObject({ phase: "connecting", session });
 	expect(microphone.track.enabled).toBe(false);
 
-	socket.receive({ type: "answer", sdp: "test answer" });
+	socket.receive({ type: "answer", sdp: "test answer", prompt: testPrompt });
 	expect(peer.setRemoteDescription).toHaveBeenCalledWith({ type: "answer", sdp: "test answer" });
 	const incomingStream = {};
 	peer.dispatchEvent(Object.assign(new Event("track"), { track: { kind: "audio" }, streams: [incomingStream] }));
@@ -271,7 +272,7 @@ test("Gemini and Grok use direct audio sockets only after mic setup, gate captur
 		expect(pi.messages.at(-1)).toEqual({ type: "connect" });
 		expect(microphone.track.enabled).toBe(false);
 		expect(peers).toHaveLength(0);
-		pi.receive({ type: "credential", secret: google ? "auth_tokens/temp" : "temp" });
+		pi.receive({ type: "credential", prompt: testPrompt, secret: google ? "auth_tokens/temp" : "temp" });
 		const provider = sockets[1];
 		expect(provider.url.hostname).toBe(google ? "generativelanguage.googleapis.com" : "api.grok.com");
 		if (google) expect(provider.url.searchParams.get("access_token")).toBe("auth_tokens/temp");
@@ -308,13 +309,14 @@ test("provider call IDs are scoped to a join and a late receipt cannot satisfy a
 		socket.connect();
 		socket.receive({ type: "state", state: session });
 		await socket.offerSent.promise;
+		socket.receive({ type: "answer", sdp: "test", prompt: testPrompt });
 		const channel = peers[i].channel;
 		channel.connect();
 		channel.receive({ type: "session.updated" });
 		channel.receive({ type: "input_audio_buffer.committed", item_id: "user" });
 		channel.receive({ type: "response.created", response: { id: "resp" } });
 		channel.receive({ type: "response.done", response: { id: "resp", status: "completed", output: [
-			{ type: "function_call", call_id: "same", name: "send_to_pi", arguments: JSON.stringify({ text: "Check now" }) },
+			{ type: "function_call", call_id: "same", name: "delegate", arguments: JSON.stringify({ text: "Check now" }) },
 		] } });
 		const prompt = socket.messages.at(-1);
 		if (prompt?.type !== "prompt") throw new Error("Missing prompt");
@@ -326,6 +328,36 @@ test("provider call IDs are scoped to a join and a late receipt cannot satisfy a
 		expect(events).toContain("Current");
 		previousId = prompt.id;
 		controller.hangUp();
+	}
+});
+
+test("a spoken goodbye with no playback still releases the mic after six seconds", async () => {
+	vi.useFakeTimers();
+	Object.assign(window, { setTimeout, clearTimeout });
+	try {
+		const controller = createCallController();
+		controller.join(choice);
+		const socket = sockets[0];
+		socket.connect();
+		socket.receive({ type: "state", state: session });
+		await socket.offerSent.promise;
+		socket.receive({ type: "answer", sdp: "test", prompt: testPrompt });
+		const channel = peers[0].channel;
+		channel.connect();
+		channel.receive({ type: "session.updated" });
+		channel.receive({ type: "input_audio_buffer.committed", item_id: "user" });
+		channel.receive({ type: "response.created", response: { id: "bye" } });
+		channel.receive({ type: "response.done", response: { id: "bye", status: "completed", output: [
+			{ type: "function_call", call_id: "end", name: "end_voice_session", arguments: "{}" },
+		] } });
+		vi.advanceTimersByTime(5_999);
+		expect(controller.getSnapshot().phase).toBe("live");
+		vi.advanceTimersByTime(1);
+		expect(controller.getSnapshot().phase).toBe("ended");
+		expect(socket.messages.some(event => event.type === "prompt")).toBe(false);
+		expect(peers[0].close).toHaveBeenCalledTimes(1);
+	} finally {
+		vi.useRealTimers();
 	}
 });
 
@@ -341,6 +373,7 @@ test("a missed Pi heartbeat releases active voice even before the control socket
 		socket.connect();
 		socket.receive({ type: "state", state: session });
 		await socket.offerSent.promise;
+		socket.receive({ type: "answer", sdp: "test", prompt: testPrompt });
 		peers[0].channel.connect();
 		peers[0].channel.receive({ type: "session.updated" });
 		vi.advanceTimersByTime(20_000);
@@ -363,6 +396,7 @@ test("GPT-Live waits for session.started and sends the close event on hangup", a
 	socket.connect();
 	socket.receive({ type: "state", state: session });
 	await socket.offerSent.promise;
+	socket.receive({ type: "answer", sdp: "test", prompt: testPrompt });
 	const channel = peers[0].channel;
 	channel.connect();
 	expect(channel.send).not.toHaveBeenCalled();

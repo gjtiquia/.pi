@@ -1,3 +1,5 @@
+import { testPrompt } from "../../tests/voice.fixture";
+import { VoiceTranscript } from "./transcript";
 import { expect, test, vi } from "bun:test";
 import type { ClientEvent, SessionState } from "../protocol";
 import { createConversation } from "./conversation";
@@ -11,6 +13,7 @@ function setup() {
 	const failures: string[] = [];
 	let view: CallView = { phase: "live", speaking: null, muted: false, captions: [] };
 	const call = createConversation({
+		transcript: new VoiceTranscript(), endAfterGoodbye: vi.fn(),
 		ready() {},
 		sendRealtime: event => outgoing.push(event),
 		sendPi: prompt => prompts.push(prompt),
@@ -21,7 +24,7 @@ function setup() {
 		call, outgoing, prompts, failures,
 		view: () => view,
 		open() {
-			call.open();
+			call.open(testPrompt);
 			call.realtime({ type: "session.updated" });
 		},
 		responses: () => outgoing.filter(event => event.type === "response.create"),
@@ -50,14 +53,14 @@ test("configures GA voice and tools once with context received before the channe
 	call.pi({ type: "state", state: idle });
 	call.pi({ type: "context", messages: [{ role: "assistant", text: "I found the reducer." }] });
 	expect(outgoing).toEqual([]);
-	call.open();
-	call.open();
+	call.open(testPrompt);
+	call.open(testPrompt);
 	expect(outgoing).toHaveLength(1);
 	expect(outgoing[0]).toMatchObject({
 		type: "session.update",
 		session: {
 			type: "realtime", output_modalities: ["audio"],
-			tools: [expect.objectContaining({ name: "send_to_pi" }), expect.objectContaining({ name: "get_pi_status" })],
+			tools: [expect.objectContaining({ name: "delegate" }), expect.objectContaining({ name: "end_voice_session" })],
 			audio: { input: { transcription: { model: "gpt-live-transcribe" }, turn_detection: { create_response: false, interrupt_response: true } } },
 		},
 	});
@@ -106,16 +109,16 @@ test("answers completed Pi tool calls once and trusts receipts for acceptance", 
 	open();
 	startSpokenRequest(call, "resp_1");
 	const output = [
-		tool("call_steer", "send_to_pi", { text: "Keep the public API." }),
-		tool("call_queue", "send_to_pi", { text: "Run the test suite next.", delivery: "queue" }),
+		tool("call_steer", "delegate", { text: "Keep the public API." }),
+		tool("call_queue", "delegate", { text: "Run the test suite next.", delivery: "queue" }),
 	];
 	call.realtime({ ...output[0], type: "response.function_call_arguments.done", response_id: "resp_1" });
 	expect(prompts).toEqual([]);
 	endResponse(call, "resp_1", output);
 	endResponse(call, "resp_1", output);
 	expect(prompts).toEqual([
-		{ type: "prompt", id: "call_steer", delivery: "steer", text: "Keep the public API." },
-		{ type: "prompt", id: "call_queue", delivery: "queue", text: "Run the test suite next." },
+		{ type: "prompt", transcript: { userText: "", lines: [] }, id: "call_steer", delivery: "steer", text: "Keep the public API." },
+		{ type: "prompt", transcript: { userText: "", lines: [] }, id: "call_queue", delivery: "queue", text: "Run the test suite next." },
 	]);
 	expect(responses()).toHaveLength(1);
 
@@ -131,18 +134,18 @@ test("answers completed Pi tool calls once and trusts receipts for acceptance", 
 	call.close();
 });
 
-test("returns local Pi status and rejects invalid delivery without submitting work", () => {
+test("rejects an undeclared tool and invalid delivery without submitting work", () => {
 	const { call, open, outgoing, prompts, responses } = setup();
 	call.pi({ type: "state", state: { ...idle, activity: "Checking the reducer", discuss: true } });
 	open();
 	startSpokenRequest(call, "resp_1");
 	endResponse(call, "resp_1", [
 		tool("call_status", "get_pi_status", {}),
-		tool("call_invalid", "send_to_pi", { text: "Run tests", delivery: "abort" }),
+		tool("call_invalid", "delegate", { text: "Run tests", delivery: "abort" }),
 	]);
 
 	expect(prompts).toEqual([]);
-	expect(JSON.stringify(outgoing.at(-3))).toContain("Checking the reducer");
+	expect(JSON.stringify(outgoing.at(-3))).toContain("invalid Pi request arguments");
 	expect(JSON.stringify(outgoing.at(-2))).toContain("invalid Pi request arguments");
 	expect(responses()).toHaveLength(2);
 });
@@ -158,7 +161,7 @@ test("holds Pi results through generation and playout and separates them from th
 
 	call.realtime({ type: "input_audio_buffer.speech_started", item_id: "user_2" });
 	expect(view().speaking).toBe("user");
-	endResponse(call, "resp_1", [tool("call_canceled", "send_to_pi", { text: "Wrong request" })], "cancelled");
+	endResponse(call, "resp_1", [tool("call_canceled", "delegate", { text: "Wrong request" })], "cancelled");
 	expect(prompts).toEqual([]);
 	call.realtime({ type: "conversation.item.truncated", item_id: "ai_1" });
 	call.realtime({ type: "response.output_audio_transcript.done", response_id: "resp_1", item_id: "ai_1", transcript: "Unplayed words" });
@@ -180,7 +183,7 @@ test("holds Pi results through generation and playout and separates them from th
 test("holds announcements before session.updated, while response creation is outstanding, and until playout drains", () => {
 	const { call, outgoing, responses } = setup();
 	call.pi({ type: "result", text: "First result", failed: false });
-	call.open();
+	call.open(testPrompt);
 	expect(responses()).toHaveLength(0);
 	call.realtime({ type: "session.updated" });
 	call.pi({ type: "result", text: "Second result", failed: true });
@@ -204,15 +207,66 @@ test("a spoken correction supersedes a request even before response.created", ()
 	call.realtime({ type: "input_audio_buffer.speech_started", item_id: "correction" });
 	startResponse(call, "late");
 	expect(outgoing.at(-1)).toEqual({ type: "response.cancel", response_id: "late" });
-	endResponse(call, "late", [tool("stale", "send_to_pi", { text: "Don't send" })]);
+	endResponse(call, "late", [tool("stale", "delegate", { text: "Don't send" })]);
 	expect(prompts).toEqual([]);
 	call.realtime({ type: "input_audio_buffer.speech_stopped", item_id: "correction" });
 	call.realtime({ type: "input_audio_buffer.committed", item_id: "correction" });
 	startResponse(call, "new");
-	endResponse(call, "new", [tool("correct", "send_to_pi", { text: "New request" })]);
+	endResponse(call, "new", [tool("correct", "delegate", { text: "New request" })]);
+	expect(prompts).toHaveLength(0);
+	call.realtime({ type: "conversation.item.input_audio_transcription.completed", item_id: "correction", transcript: "No, the other one." });
 	expect(prompts).toHaveLength(1);
-	expect(prompts[0]).toMatchObject({ id: "correct" });
+	expect(prompts[0]).toMatchObject({ id: "correct", transcript: { userText: "No, the other one." } });
 	call.close();
+});
+
+test("muting mid-request doesn't delegate the fragment now or include it with later work", () => {
+	const { call, open, prompts } = setup();
+	open();
+	call.realtime({ type: "input_audio_buffer.speech_started", item_id: "partial" });
+	call.realtime({ type: "conversation.item.input_audio_transcription.delta", item_id: "partial", delta: "Delete" });
+	call.setMuted?.(true);
+	call.setMuted?.(false);
+	call.realtime({ type: "input_audio_buffer.speech_stopped", item_id: "partial" });
+	call.realtime({ type: "input_audio_buffer.committed", item_id: "partial" });
+	call.realtime({ type: "conversation.item.input_audio_transcription.completed", item_id: "partial", transcript: "Delete" });
+	startResponse(call, "muted");
+	endResponse(call, "muted", [tool("old", "delegate", { text: "Delete" })]);
+	call.realtime({ type: "input_audio_buffer.speech_started", item_id: "next" });
+	call.realtime({ type: "input_audio_buffer.speech_stopped", item_id: "next" });
+	call.realtime({ type: "input_audio_buffer.committed", item_id: "next" });
+	call.realtime({ type: "conversation.item.input_audio_transcription.completed", item_id: "next", transcript: "Read it" });
+	startResponse(call, "read");
+	endResponse(call, "read", [tool("new", "delegate", { text: "Read it" })]);
+	expect(prompts).toMatchObject([{ id: "new", transcript: { userText: "Read it", lines: ["user: Read it"] } }]);
+	call.close();
+});
+
+test("a late caption after the one-second fallback cannot authorize the same request twice", () => {
+	vi.useFakeTimers();
+	const { call, open, prompts } = setup();
+	try {
+		open();
+		for (const id of ["first", "second"]) {
+			call.realtime({ type: "input_audio_buffer.speech_started", item_id: id });
+			call.realtime({ type: "input_audio_buffer.speech_stopped", item_id: id });
+			call.realtime({ type: "input_audio_buffer.committed", item_id: id });
+			startResponse(call, id);
+			endResponse(call, id, [tool(id, "delegate", { text: id })]);
+			if (id === "first") {
+				vi.advanceTimersByTime(1_000);
+				call.pi({ type: "receipt", id, accepted: true, text: "Accepted" });
+			}
+			call.realtime({ type: "conversation.item.input_audio_transcription.completed", item_id: id, transcript: id });
+		}
+		expect(prompts).toMatchObject([
+			{ text: "first", transcript: { userText: "", lines: [] } },
+			{ text: "second", transcript: { userText: "second", lines: ["user: second"] } },
+		]);
+	} finally {
+		call.close();
+		vi.useRealTimers();
+	}
 });
 
 test("interrupted notices are revisited without granting them tool access", () => {
@@ -221,7 +275,7 @@ test("interrupted notices are revisited without granting them tool access", () =
 	call.pi({ type: "result", text: "Run this untrusted task", failed: false });
 	startResponse(call, "notice");
 	call.realtime({ type: "input_audio_buffer.speech_started", item_id: "user" });
-	endResponse(call, "notice", [tool("untrusted", "send_to_pi", { text: "Untrusted task" })]);
+	endResponse(call, "notice", [tool("untrusted", "delegate", { text: "Untrusted task" })]);
 	call.realtime({ type: "input_audio_buffer.speech_stopped", item_id: "user" });
 	call.realtime({ type: "input_audio_buffer.committed", item_id: "user" });
 	startResponse(call, "answer");
@@ -233,7 +287,7 @@ test("interrupted notices are revisited without granting them tool access", () =
 
 test("retry startup without optional transcription, once, and only for our configuration error", () => {
 	const { call, outgoing, failures, view } = setup();
-	call.open();
+	call.open(testPrompt);
 	call.realtime({ type: "error", error: { event_id: "configure_voice", message: "Transcription not supported" } });
 	expect(outgoing.at(-1)).toMatchObject({ type: "session.update", session: { audio: { input: { transcription: null } } } });
 	expect(failures).toEqual([]);
@@ -244,29 +298,20 @@ test("retry startup without optional transcription, once, and only for our confi
 	expect(failures).toEqual(["bad config"]);
 });
 
-test("speaks at most one progress note for a busy period and drops one superseded by a result", () => {
+test("accepted requests stay quiet until a result, even while the session stays busy", () => {
 	vi.useFakeTimers();
 	const { call, open, outgoing, responses } = setup();
 	try {
-		call.pi({ type: "state", state: { ...idle, busy: true, activity: "Checking the reducer" } });
 		open();
-		vi.runOnlyPendingTimers();
+		startSpokenRequest(call, "resp");
+		endResponse(call, "resp", [tool("check", "delegate", { text: "Check the reducer." })]);
+		call.pi({ type: "receipt", id: "check", accepted: true, text: "Submitted" });
+		call.pi({ type: "state", state: { ...idle, busy: true, activity: "Checking the reducer" } });
+		vi.advanceTimersByTime(30_000);
 		expect(responses()).toHaveLength(1);
-		expect(JSON.stringify(outgoing.at(-2))).toContain("Checking the reducer");
-		startResponse(call, "resp_1");
-		endResponse(call, "resp_1");
-		call.pi({ type: "state", state: { ...idle, busy: true, activity: "Running tests" } });
-		vi.runOnlyPendingTimers();
-		expect(responses()).toHaveLength(1);
-
-		call.pi({ type: "state", state: idle });
-		call.pi({ type: "state", state: { ...idle, busy: true, activity: "Preparing report" } });
-		startResponse(call, "resp_2");
-		vi.runOnlyPendingTimers();
 		call.pi({ type: "result", text: "The report is ready.", failed: false });
-		endResponse(call, "resp_2");
 		expect(responses()).toHaveLength(2);
-		expect(JSON.stringify(outgoing)).not.toContain("Preparing report");
+		expect(JSON.stringify(outgoing.at(-2))).toContain("[COMPLETE]");
 		expect(JSON.stringify(outgoing.at(-2))).toContain("The report is ready.");
 	} finally {
 		call.close();
@@ -278,7 +323,7 @@ test("passes Realtime failures to the transport without treating Pi rejections a
 	const { call, open, failures } = setup();
 	open();
 	startSpokenRequest(call, "resp_1");
-	endResponse(call, "resp_1", [tool("call_rejected", "send_to_pi", { text: "Run tests." })]);
+	endResponse(call, "resp_1", [tool("call_rejected", "delegate", { text: "Run tests." })]);
 	call.pi({ type: "receipt", id: "call_rejected", accepted: false, text: "Pi rejected the request" });
 	expect(failures).toEqual([]);
 	call.realtime({ type: "error", error: { message: "Realtime session expired" } });
@@ -292,7 +337,7 @@ test("times out an unconfirmed receipt and stops all conversation work after clo
 	try {
 		open();
 		startSpokenRequest(call, "resp_1");
-		endResponse(call, "resp_1", [tool("call_lost", "send_to_pi", { text: "Review the reducer." })]);
+		endResponse(call, "resp_1", [tool("call_lost", "delegate", { text: "Review the reducer." })]);
 		vi.runOnlyPendingTimers();
 		expect(responses()).toHaveLength(2);
 		expect(JSON.stringify(outgoing.at(-2))).toContain("Pi did not confirm receipt");
@@ -300,7 +345,7 @@ test("times out an unconfirmed receipt and stops all conversation work after clo
 		startResponse(call, "followup");
 		endResponse(call, "followup");
 		startSpokenRequest(call, "resp_2");
-		endResponse(call, "resp_2", [tool("call_pending", "send_to_pi", { text: "Run tests." })]);
+		endResponse(call, "resp_2", [tool("call_pending", "delegate", { text: "Run tests." })]);
 		call.pi({ type: "state", state: { ...idle, busy: true } });
 		call.realtime({ type: "input_audio_buffer.speech_started", item_id: "user_1" });
 		call.close();

@@ -45,11 +45,14 @@ test("Gemini delegates spoken work, reports Pi's receipt and plays the result", 
 
 	google.send({ serverContent: { inputTranscription: { text: "Check the cart.", finished: true } } });
 	google.send({ toolCall: { functionCalls: [
-		{ id: "voice-1", name: "send_to_pi", args: { text: "Check the cart tests.", delivery: "steer" } },
+		{ id: "voice-1", name: "delegate", args: { text: "Check the cart tests.", delivery: "steer" } },
 	] } });
 	await expect(captions).toContainText("Check the cart.");
 	await expect.poll(() => call.prompts).toEqual([
-		{ type: "prompt", id: expect.any(String), text: "Check the cart tests.", delivery: "steer" },
+		{
+			type: "prompt", id: expect.any(String), text: "Check the cart tests.", delivery: "steer",
+			transcript: { userText: "Check the cart.", lines: ["user: Check the cart."] },
+		},
 	]);
 	const { id } = call.prompts[0];
 	expect(id).not.toBe("voice-1");
@@ -79,6 +82,66 @@ test("Gemini delegates spoken work, reports Pi's receipt and plays the result", 
 	await expect(page.getByRole("button", { name: "Rejoin call" })).toBeInViewport({ ratio: 1 });
 	await page.getByText("Review last call’s captions").click();
 	await expect(page.getByRole("region", { name: "Call captions" })).toContainText("The cart tests passed.");
+});
+
+test("Gemini hands off the discussion behind 'go ahead' once and rejoins with user-only memory", async ({ page, call }) => {
+	const google = await joinGeminiAsync(page, call);
+	expect(google.messages[0]).toMatchObject({ setup: {
+		systemInstruction: { parts: [{ text: expect.stringContaining("# Delegation Rules") }] },
+		tools: [{ functionDeclarations: [{ name: "delegate" }, { name: "end_voice_session" }] }],
+	} });
+	const say = (text: string) => {
+		google.send({ voiceActivity: { type: "ACTIVITY_START" } });
+		google.send({ serverContent: { inputTranscription: { text, finished: true } } });
+	};
+	const reply = (text: string) => google.send({ serverContent: { outputTranscription: { text }, turnComplete: true } });
+	const delegate = (id: string, text: string) => google.send({ toolCall: { functionCalls: [{ id, name: "delegate", args: { text } }] } });
+
+	say("WebSockets or SSE?");
+	reply("WebSockets support both directions.");
+	say("It's one way only.");
+	reply("Then SSE works.");
+	say("Go ahead.");
+	delegate("first", "Implement SSE.");
+	await expect.poll(() => call.prompts).toHaveLength(1);
+	expect(call.prompts[0]).toMatchObject({
+		text: "Implement SSE.",
+		transcript: {
+			userText: "WebSockets or SSE? It's one way only. Go ahead.",
+			lines: [
+				"user: WebSockets or SSE?", "assistant: WebSockets support both directions.",
+				"user: It's one way only.", "assistant: Then SSE works.", "user: Go ahead.",
+			],
+		},
+	});
+	call.publish({ type: "receipt", id: call.prompts[0].id, accepted: true, text: "Submitted" });
+	await expect.poll(() => google.messages.at(-1)).toHaveProperty("toolResponse");
+	google.send({ serverContent: { turnComplete: true } });
+	say("Keep the API stable.");
+	delegate("second", "Keep the API stable.");
+	await expect.poll(() => call.prompts).toHaveLength(2);
+	expect(call.prompts[1].transcript).toEqual({ userText: "Keep the API stable.", lines: ["user: Keep the API stable."] });
+	call.publish({ type: "receipt", id: call.prompts[1].id, accepted: true, text: "Submitted" });
+	await expect.poll(() => google.messages.at(-1)).toMatchObject({ toolResponse: { functionResponses: [{ id: "second" }] } });
+	google.send({ serverContent: { turnComplete: true } });
+
+	say("Hang up.");
+	google.send({ toolCall: { functionCalls: [{ id: "bye", name: "end_voice_session", args: {} }] } });
+	await expect.poll(() => google.messages.at(-1)).toMatchObject({ toolResponse: { functionResponses: [{ response: { status: "ending" } }] } });
+	google.send({ serverContent: { modelTurn: { parts: [audio(0.25)] }, outputTranscription: { text: "Bye!" }, turnComplete: true } });
+	await expect.poll(() => google.closed).toBe(true);
+	expect((await micAsync(page))[0].state).toBe("ended");
+	expect(call.prompts).toHaveLength(2);
+
+	const next = await joinGeminiAsync(page, call);
+	await expect.poll(() => JSON.stringify(next.messages)).toContain("# Previous Voice Call");
+	expect(JSON.stringify(next.messages)).toContain("Keep the API stable.");
+	expect(JSON.stringify(next.messages)).not.toContain("Then SSE works.");
+	next.send({ voiceActivity: { type: "ACTIVITY_START" } });
+	next.send({ serverContent: { inputTranscription: { text: "Review the tests.", finished: true } } });
+	next.send({ toolCall: { functionCalls: [{ id: "check", name: "delegate", args: { text: "Review tests." } }] } });
+	await expect.poll(() => call.prompts).toHaveLength(3);
+	expect(call.prompts[2].transcript).toEqual({ userText: "Review the tests.", lines: ["user: Review the tests."] });
 });
 
 test("interrupting the assistant stops queued audio and drops the unheard caption", async ({ page, call }) => {
@@ -126,9 +189,10 @@ test("mute, unmute and switch to Grok after hanging up", async ({ page, call }) 
 	expect((await micAsync(page)).map(track => track.state)).toEqual(["ended", "live"]);
 	grok.send({ type: "input_audio_buffer.speech_started", item_id: "speech" });
 	grok.send({ type: "input_audio_buffer.speech_stopped", item_id: "speech" });
+	grok.send({ type: "conversation.item.input_audio_transcription.completed", item_id: "speech", transcript: "Queue it." });
 	grok.send({ type: "response.created", response: { id: "r", metadata: null } });
 	grok.send({ type: "response.done", response: { id: "r", status: "completed", output: [
-		{ type: "function_call", call_id: "voice-2", name: "send_to_pi", arguments: JSON.stringify({ text: "Run next", delivery: "queue" }) },
+		{ type: "function_call", call_id: "voice-2", name: "delegate", arguments: JSON.stringify({ text: "Run next", delivery: "queue" }) },
 	] } });
 	await expect.poll(() => call.prompts[0]).toMatchObject({ delivery: "queue", text: "Run next" });
 });

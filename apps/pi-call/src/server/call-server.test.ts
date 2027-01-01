@@ -94,7 +94,7 @@ test("only one caller, receipts and results reach it, hangup permits rejoin", as
 	other.send({ type: "join", choice });
 	expect((await other.receiveAsync())?.type).toBe("error");
 	caller.send({ type: "offer", sdp: "v=0 mock" });
-	expect(await caller.receiveAsync()).toEqual({ type: "answer", sdp: "v=0 test" });
+	expect(await caller.receiveAsync()).toMatchObject({ type: "answer", sdp: "v=0 test" });
 	const prompt = { type: "prompt", id: "call_1", text: "Next", delivery: "queue" } as const;
 	caller.send(prompt);
 	expect(await caller.receiveAsync()).toMatchObject({ type: "receipt", id: prompt.id });
@@ -155,12 +155,32 @@ test("same-origin provider preview needs no token, doesn't reserve the call, and
 	await caller.joinAsync(gemini);
 	expect(minted).toBe(0);
 	caller.send({ type: "connect" });
-	expect(await caller.receiveAsync()).toEqual({ type: "credential", secret: "one-use-only" });
+	expect(await caller.receiveAsync()).toMatchObject({
+		type: "credential", secret: "one-use-only", prompt: { instructions: expect.stringContaining("Gemini Live (gemini-live-1) from Google") },
+	});
 	caller.send({ type: "prompt", id: "a1", text: "Summarize please", delivery: "steer" });
 	expect(await caller.receiveAsync()).toMatchObject({ type: "receipt", id: "a1" });
 	caller.send({ type: "connect" });
 	expect((await caller.receiveAsync())?.type).toBe("error");
 	expect(minted).toBe(1);
+});
+
+test("a large transcript reaches Pi intact; malformed or oversized deltas never downgrade to framing alone", async () => {
+	const { connectAsync, requests } = start();
+	const caller = await connectAsync();
+	await caller.joinAsync();
+	caller.send({ type: "offer", sdp: "v=0 mock" });
+	await caller.receiveAsync();
+	const userText = "界".repeat(19_000) + " Go ahead.";
+	const transcript = { userText, lines: [`user: ${userText}`] };
+	const prompt = { type: "prompt", id: "go", delivery: "steer", text: "Implement SSE.", transcript } as const;
+	caller.send(prompt);
+	expect(await caller.receiveAsync()).toMatchObject({ type: "receipt", accepted: true });
+	for (const invalid of [{ userText, lines: ["x".repeat(22_001)] }, { userText, lines: Array<string>(62).fill("x") }]) {
+		caller.send({ ...prompt, id: "invalid", transcript: invalid });
+		expect(await caller.receiveAsync()).toMatchObject({ type: "receipt", accepted: false });
+	}
+	expect(requests).toEqual([{ type: "subscribe" }, prompt]);
 });
 
 test("a stale choice can't change providers, and an SDP offer can't use a Gemini key", async () => {
@@ -178,10 +198,16 @@ test("a stale choice can't change providers, and an SDP offer can't use a Gemini
 test("GPT-Live uses the separate Live broker, not the Realtime endpoint", async () => {
 	const { connectAsync } = start({
 		settingsAsync: async () => parseSettings({ OPENAI_API_KEY: "private-key", PI_CALL_PROVIDER: "gpt-live", PI_CALL_MODEL: "test" }),
-		liveAnswerAsync: async () => ({ sdp: "v=0 live", hangUpAsync: async () => {} }),
+		liveAnswerAsync: async settings => {
+			expect(settings.instructions).toContain("Delegation policy:");
+			expect(settings.instructions).toContain("GPT-Live (test) from OpenAI");
+			expect(settings.instructions).not.toContain("end_voice_session");
+			expect(settings.instructions).not.toContain("test history");
+			return { sdp: "v=0 live", hangUpAsync: async () => {} };
+		},
 	});
 	const caller = await connectAsync();
 	await caller.joinAsync({ ...choice, provider: "openai-live" });
 	caller.send({ type: "offer", sdp: "v=0 mock" });
-	expect(await caller.receiveAsync()).toEqual({ type: "answer", sdp: "v=0 live" });
+	expect(await caller.receiveAsync()).toMatchObject({ type: "answer", sdp: "v=0 live" });
 });
