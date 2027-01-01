@@ -1,0 +1,77 @@
+# Pi Mobile
+
+An Android client for everyday Mattermost conversations. Use the web or official client for administration and rare workflows.
+
+Install `dist/pi-mobile.apk` on an ARM64 Android device. No Metro server or Expo Go needed.
+Choose **Explore the offline demo** for a workspace that never connects to a server.
+Try Release for a thread, table and code sample, or QA History for paging.
+
+## Connect
+
+1. Enter the server address, for example `https://mattermost.onetoten.tech`, without a team or channel suffix.
+   Use your own login and optional MFA code, or a personal access token. Browser SSO isn't implemented.
+2. Choose whether to stay connected in the background. You can skip this and change it in Settings later.
+3. Tap the workspace name to switch teams, add a server or switch accounts.
+   Only the selected account syncs, sends queued posts and listens for alerts.
+4. Use a conversation's `…` for favorites, mute or mobile notification preferences.
+   These preferences change on Mattermost. Choose All messages for a channel where you want every new post.
+5. Use a message's `…` to reply in a thread, quote, react, edit, copy, pin, save or mark unread.
+   Choose an attachment to preview, download privately or share. Sharing into the app creates a draft, not a sent post.
+
+## What works offline
+
+- Previously downloaded messages, files and drafts remain available locally. Opening a conversation fetches recent history.
+  Use Load older messages to cache earlier pages. Device search covers cached text, not the complete server archive.
+- Text, replies and attachments go into the outbox first. Opening the app after reconnecting resumes queued work.
+  A live background connection can also wake delivery while the JS runtime is available.
+- A failed or uncertain message holds up later messages in the same conversation. Other conversations can continue.
+  If delivery is unconfirmed, check the thread before choosing Retry. A lost response doesn't prove the server rejected the post.
+- Edits to published messages, reactions, pins and account preferences require a connection.
+  A missed deletion may remain cached until the relevant history syncs again.
+- Session credentials use Android-backed secure storage.
+  SQLite history and attachments are in the app sandbox, not separately encrypted.
+  Sign out in Settings to clear that account's local data, **including unsent messages**. Revoke tokens on the server separately.
+
+## Alerts
+
+In Settings, turn on Stay connected, grant notification permission and allow background battery use.
+Check both permission indicators and the background service status after returning from Android settings.
+Previews are off by default. The quiet connection notification is separate from the New messages notification category.
+
+This is a [direct connection](modules/pi-background/README.md), not Firebase, Gotify or Mattermost's push gateway.
+It can miss alerts while unreachable. Reopen the app after a force-stop, process death or reboot.
+Keep the official client installed if missing an alert would be costly.
+
+## Development
+
+From `apps/pi-mobile/`, use Bun, Node 22 or 24, JDK 17, and an Android SDK with Platform 36 and Build Tools 36.0.0.
+Set `JAVA_HOME` and `ANDROID_HOME`. Gradle may also install NDK and CMake components under accepted SDK licenses.
+
+```bash
+bun install --frozen-lockfile
+
+# TypeScript, lint and fast tests. No account, network or emulator required after install.
+bun run check
+
+# Development build with Metro. Use a different emulator from your signed personal build.
+bun run android
+
+# Native tests, release build, personal signing and signature verification
+bun run apk
+```
+
+Install only `dist/pi-mobile.apk`, not the intermediate APK under `android/` signed with the template debug key.
+The first build generates a private signing identity under `.signing/`. Back up that directory privately for future updates.
+Never commit or share it. Android won't install an update signed with a different key over your existing app.
+
+```bash
+# Optional: use a disposable, unlocked Android emulator at the login screen or demo Home.
+adb devices
+export ANDROID_SERIAL=emulator-5554
+adb install --no-incremental -r dist/pi-mobile.apk
+bun run test:android
+```
+
+The device check writes a demo message and restarts the app. It refuses to run on a physical phone.
+For remaining checks see [verification](docs/verification.md).
+For design tradeoffs see [engineering references](docs/references/README.md).

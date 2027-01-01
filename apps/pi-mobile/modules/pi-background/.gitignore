@@ -1,0 +1,4 @@
+# The app ignores generated android/ trees. This module owns its Android sources.
+!android/
+android/build/
+android/.gradle/

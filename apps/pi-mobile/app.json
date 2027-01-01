@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Pi Mobile",
+    "slug": "pi-mobile",
+    "icon": "./assets/icon.png",
+    "version": "0.1.0",
+    "scheme": "pimobile",
+    "platforms": [
+      "android"
+    ],
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "tech.onetoten.pimobile",
+      "allowBackup": false,
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive.png", "backgroundColor": "#006958" },
+      "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "microphonePermission": false
+        }
+      ],
+      ["expo-sharing", { "android": { "enabled": true, "singleShareMimeTypes": ["*/*"], "multipleShareMimeTypes": ["*/*"] } }],
+      "expo-image",
+      "expo-font"
+    ]
+  }
+}
