@@ -28,6 +28,8 @@ Use a portrait emulator with the software keyboard enabled.
 - Leave while reading history and reopen at latest. Open a long thread and return to the same position in its parent.
 - While reading, change the newest row's height and add a new post. The reader stays anchored and only the new post counts.
 - Fling through automatically loaded history, jump to Latest, receive another post and open a distant search result.
+- Expand a long Markdown post, edit it through a demo reaction and scroll to its last paragraph without paging.
+  Check that toggling at the start or end preserves that edge.
 
 For the reasoning behind the checks see [timeline scrolling](references/timeline-scrolling.md).
 

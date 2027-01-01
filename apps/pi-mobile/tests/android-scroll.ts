@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import {
-  adb, assertAboveKeyboard, bounds, demo, find, keyboardTop, launchDemo, screen, swipe, tap, waitFor, waitUntil,
+  adb, app, assertAboveKeyboard, bounds, demo, find, keyboardTop, launchDemo, screen, swipe, tap, waitFor, waitUntil,
 } from './android-device';
 
 const composer = 'Message #Scroll Lab';
@@ -60,6 +60,65 @@ assert(result.top >= viewport.top && result.bottom <= viewport.bottom, 'Search t
 tap(linked, 'Go back');
 waitFor(demo);
 console.log('Search reached a message outside the initial window.');
+
+checkInlineMessage();
+console.log('One tap expanded Markdown inline through a live edit. Both collapse controls preserved position.');
+
+function checkInlineMessage() {
+  // Share a fixed fixture into the guarded demo instead of typing thousands of keys or bypassing the UI.
+  const heading = 'Start of message';
+  const body = Array.from({ length: 53 }, (_, i) =>
+    `Paragraph ${i + 1}. This is a long message with **formatting** and a clear spot to keep reading.`);
+  const text = [`## ${heading}`, ...body, '**Final paragraph**'].join('\n\n');
+  adb('shell', `am start -W -a android.intent.action.SEND -t text/plain -p ${app} --es android.intent.extra.TEXT '${text}'`);
+  const share = waitFor('Add to a draft');
+  assert(share.some(node => node.includes('@demo') && node.includes('https://demo.invalid')));
+  tap(share, 'Scroll Lab');
+  const editor = waitFor(composer);
+  assert(find(editor, composer)?.includes(heading), 'Shared content is missing from the demo draft.');
+  tap(editor, 'Send message');
+  const preview = waitFor('Expand message');
+  const start = bounds(find(preview, 'Expand message'), 'Expand message');
+  tap(preview, 'Expand message');
+  const expanded = waitFor('Collapse message');
+  assert(!find(expanded, 'Next page') && !find(expanded, 'Previous page'));
+  assert(find(expanded, heading) && find(expanded, 'Copy message'), 'Expansion jumped past the formatted heading.');
+  tap(expanded, 'Collapse message');
+  const collapsed = waitFor('Expand message');
+  const again = bounds(find(collapsed, 'Expand message'), 'Expand message');
+  assert(Math.abs(again.top - start.top) < (start.bottom - start.top) / 4, 'The preview moved after collapsing.');
+
+  tap(collapsed, 'Expand message');
+  // The previous post's rocket reaction edits the newest message without changing its ID.
+  const reading = waitFor(heading);
+  const original = bounds(find(reading, heading), heading);
+  tap(reading, 'rocket, 1 reaction');
+  const edited = waitFor('rocket, 2 reactions');
+  const current = bounds(find(edited, heading), heading);
+  assert(Math.abs(original.top - current.top) < (original.bottom - original.top) / 4, 'Live edit moved the heading.');
+  assert(find(edited, 'Collapse message'), 'Live edit collapsed the message.');
+
+  let rows = edited;
+  let reachedFinal = false;
+  for (let i = 0; i < 15; i++) {
+    swipe(scrollArea(rows), 0.8, 0.2, 430);
+    rows = screen();
+    assert(!find(rows, 'Next page') && !find(rows, 'Previous page'));
+    if (find(rows, 'Final paragraph')) reachedFinal = true;
+    // The footer can enter the viewport a few pixels before the post's reactions.
+    if (find(rows, reportEnd) && find(rows, 'Collapse message') && !find(rows, 'Jump to latest')) break;
+  }
+  assert(reachedFinal && find(rows, reportEnd), 'Continuous scrolling did not reach the final paragraph and live update.');
+  assert(!find(rows, 'Jump to latest'), 'Did not reach the bottom before collapsing.');
+  const footer = bounds(find(rows, 'Collapse message'), 'Collapse message');
+  tap(rows, 'Collapse message');
+  const end = waitFor('Expand message');
+  const previewFooter = bounds(find(end, 'Expand message'), 'Expand message');
+  assert(Math.abs(footer.bottom - previewFooter.bottom) < (footer.bottom - footer.top) / 4, 'The bottom control moved.');
+  assert(!find(end, 'Jump to latest'), 'Bottom collapse lost the latest position.');
+  tap(end, 'Go back');
+  waitFor(demo);
+}
 
 function onlyDemoHome() {
   const home = launchDemo();

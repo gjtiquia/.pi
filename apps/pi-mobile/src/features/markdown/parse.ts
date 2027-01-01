@@ -1,19 +1,20 @@
 import MarkdownIt, { type Token } from 'markdown-it';
 
-const MAX_MARKDOWN_CHARS = 8_000;
-const MAX_MARKDOWN_LINES = 100;
-const MAX_TOKENS = 700;
+const initialBudget = { chars: 8_000, lines: 100, tokens: 700 };
+// Only pay for a larger tree on an explicit tap. Keep a ceiling even then for pathological markup.
+const expandedBudget = { chars: 64_000, lines: 2_000, tokens: 4_000 };
 const MAX_TOKEN_DEPTH = 24;
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
 export type MarkdownNode = { token: Token; children: MarkdownNode[] };
 
-// null selects the paged plain-text reader instead of creating a large native view tree.
-export function parseMessage(text: string): MarkdownNode[] | null {
-  if (text.length > MAX_MARKDOWN_CHARS || pageEnd(text, 0, MAX_MARKDOWN_CHARS, MAX_MARKDOWN_LINES) < text.length) return null;
+// Parse the whole document, not individual slices: a fence, table or list can span many screens.
+export function parseMessage(text: string, expanded = false): MarkdownNode[] | null {
+  const budget = expanded ? expandedBudget : initialBudget;
+  if (text.length > budget.chars || pageEnd(text, 0, budget.chars, budget.lines) < text.length) return null;
 
   const tokens = markdown.parse(text, { tableCellBudget: 96 });
-  let remaining = MAX_TOKENS;
+  let remaining = budget.tokens;
   function fits(tokens: Token[], depth: number): boolean {
     for (const token of tokens) {
       remaining--;
@@ -34,6 +35,17 @@ export function safeWebLink(url: string | number | null): string | undefined {
   const authority = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1];
   if (!authority || !/^(?:[a-z0-9][a-z0-9.-]*|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(authority)) return undefined;
   return url;
+}
+
+// Last-resort plain text still flows in the conversation. Keep each native text layout bounded.
+export function plainTextBlocks(text: string) {
+  const blocks: string[] = [];
+  for (let start = 0; start < text.length;) {
+    const end = pageEnd(text, start, 3_200, 55);
+    blocks.push(text.slice(start, end));
+    start = end;
+  }
+  return blocks;
 }
 
 // Bound both glyph work and view height. Resuming at the returned offset preserves

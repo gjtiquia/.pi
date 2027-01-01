@@ -15,10 +15,10 @@ const syntaxColors: Record<'light' | 'dark', Record<Tone, string>> = {
   dark: { comment: '#A6B4C2', keyword: '#D5A9FF', literal: '#FFD28A', string: '#9CE5AE', title: '#9BCCFF' },
 };
 
-export function CodeBlock({ code, language, colors, fontSize }: {
-  code: string; language: string; colors: Colors; fontSize: number;
+export function CodeBlock({ code, language, colors, fontSize, initiallyExpanded = false }: {
+  code: string; language: string; colors: Colors; fontSize: number; initiallyExpanded?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const [highlight, setHighlight] = useState<{ code: string; language: string; spans: CodeSpan[] } | null>(null);
   const end = pageEnd(code, 0, CODE_PREVIEW_CHARS, CODE_PREVIEW_LINES);
   const canExpand = end < code.length;

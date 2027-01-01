@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { highlightCode } from './highlight';
-import { pageEnd, parseMessage, safeWebLink, type MarkdownNode } from './parse';
+import { pageEnd, parseMessage, plainTextBlocks, safeWebLink, type MarkdownNode } from './parse';
 
 function flatten(nodes: MarkdownNode[]): MarkdownNode[] {
   return nodes.flatMap((node) => [node, ...flatten(node.children)]);
@@ -36,6 +36,34 @@ describe('message Markdown', () => {
     expect(parseMessage('ordinary message')).not.toBeNull();
   });
 
+  test('expanding preserves a single Markdown document across the old cutoffs', () => {
+    const code = 'const result = message;\n'.repeat(410);
+    const source = ['## Start', '', '```ts', code + '```', '', '**Finish**'].join('\n');
+    expect(parseMessage(source)).toBeNull();
+    const expanded = parseMessage(source, true)!;
+    expect(expanded.map(node => node.token.type)).toEqual(['heading_open', 'fence', 'paragraph_open']);
+    expect(expanded[1].token.content).toBe(code);
+    expect(flatten(expanded).some(node => node.token.type === 'strong_open')).toBe(true);
+  });
+
+  test('expansion lifts the initial line and element limits without removing safety limits', () => {
+    for (const body of ['A paragraph.\n\n'.repeat(60), '**hello** '.repeat(250)]) {
+      expect(parseMessage(body)).toBeNull();
+      expect(parseMessage(body, true)).not.toBeNull();
+    }
+    expect(parseMessage('**hello** '.repeat(1500), true)).toBeNull();
+    expect(parseMessage(`${'> '.repeat(30)}deep quote`, true)).toBeNull();
+  });
+
+  test('oversized text remains complete in bounded inline blocks', () => {
+    const source = 'A'.repeat(3199) + '😀\r\n' + '## Marker\r\n'.repeat(10000) + 'end';
+    expect(parseMessage(source, true)).toBeNull();
+    const blocks = plainTextBlocks(source);
+    expect(blocks.join('')).toBe(source);
+    expect(blocks.every(block => block.length > 0 && block.length <= 3200 && !block.endsWith('\r'))).toBe(true);
+    expect(blocks[1].startsWith('😀')).toBe(true);
+  });
+
   test('bounds table-generated cells when a wide header is followed by short rows', () => {
     const heading = '| a '.repeat(35) + '|';
     const divider = '|---'.repeat(35) + '|';
@@ -63,7 +91,7 @@ describe('external links', () => {
   });
 });
 
-test('paging keeps the entire source, including emoji and CRLF at boundaries', () => {
+test('safe text boundaries keep the entire source, including emoji and CRLF', () => {
   const text = 'abcd😀a\r\nbb\r\nccccc\nd';
   const pages: string[] = [];
   for (let start = 0; start < text.length;) {

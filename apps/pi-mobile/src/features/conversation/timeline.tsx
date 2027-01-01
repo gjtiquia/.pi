@@ -2,12 +2,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useIsFocused } from '@react-navigation/native';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent,
+  ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View,
   type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { conversationKey, type Message, type Post, type Target } from '../../model';
 import { useWorkspace } from '../../ui';
 import { MessageRow, type MessageEvents } from './message';
+import type { ToggleMessage } from '../markdown';
 import { historyWindow, newMessages, readingOffset, type Reading } from './position';
 import { useMessageJump } from './use-message-jump';
 
@@ -19,6 +20,7 @@ const preserveReader = { minIndexForVisible: 0 };
 export type TimelineHandle = { latest(): void; focusPost(id: string): void; markUnread(post: Post): void };
 type UnreadBoundary = { after: number } | { from: string } | { replies: number };
 type Lookup = { id?: string; pages: number };
+type Resize = { id: string; height: number; offset: number; anchor: 'start' | 'end' };
 
 export function Timeline({ ref, target, events, onNotice }: {
   ref: Ref<TimelineHandle>; target: Target; events: MessageEvents; onNotice: (note: string) => void;
@@ -42,6 +44,9 @@ export function Timeline({ ref, target, events, onNotice }: {
   const [laidOut, setLaidOut] = useState(false);
   const geometry = useRef<Reading>({ offset: 0, viewport: 0, latestHeight: 0 });
   const dragging = useRef(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const heights = useRef(new Map<string, number>());
+  const resize = useRef<Resize | undefined>(undefined);
   const room = rooms.find(room => room.id === channelId);
   const threadUnread = rootId ? threads.find(thread => thread.post.id === rootId)?.unread_replies ?? 0 : 0;
   const [unread, setUnread] = useState<UnreadBoundary | undefined>(() => rootId
@@ -172,7 +177,10 @@ export function Timeline({ ref, target, events, onNotice }: {
 
   function finishDrag(event: NativeSyntheticEvent<NativeScrollEvent>) {
     dragging.current = false;
-    if (event.nativeEvent.contentOffset.y <= BOTTOM_SLOP) {
+    // The last throttled onScroll can precede the actual resting position by a few pixels.
+    const distance = event.nativeEvent.contentOffset.y;
+    geometry.current.offset = distance <= BOTTOM_SLOP ? 0 : distance;
+    if (distance <= BOTTOM_SLOP) {
       setAway(undefined);
       setHoldRead(false);
     }
@@ -187,13 +195,35 @@ export function Timeline({ ref, target, events, onNotice }: {
     }
     geometry.current = next;
   }, []);
+  const toggle = useCallback<ToggleMessage>((id, anchor) => {
+    const height = heights.current.get(id);
+    const offset = geometry.current.offset <= BOTTOM_SLOP ? 0 : geometry.current.offset;
+    resize.current = height ? { id, height, offset, anchor } : undefined;
+    setExpanded(current => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const measuredId = useRef<string | undefined>(undefined);
-  const measureLatest = useCallback((event: LayoutChangeEvent) => {
-    const latestHeight = event.nativeEvent.layout.height;
-    if (measuredId.current !== latest?.id) {
-      measuredId.current = latest?.id;
-      geometry.current.latestHeight = latestHeight;
-    } else adjust({ latestHeight });
+  const measureRow = useCallback((id: string, height: number) => {
+    heights.current.set(id, height);
+    const pending = resize.current;
+    if (pending?.id === id) {
+      resize.current = undefined;
+      // Native offset zero is the bottom. Start from the pre-tap offset, not a value
+      // that may already include Android's automatic visible-content correction.
+      const offset = Math.max(0, pending.offset + (pending.anchor === 'start' ? height - pending.height : 0));
+      geometry.current.offset = offset;
+      list.current?.scrollToOffset({ offset, animated: false });
+      if (id === latest?.id) geometry.current.latestHeight = height;
+    } else if (id === latest?.id) {
+      if (measuredId.current === id) adjust({ latestHeight: height });
+      else geometry.current.latestHeight = height;
+      measuredId.current = id;
+    }
   }, [adjust, latest?.id]);
 
   const renderItem = useCallback(({ item, index }: ListRenderItemInfo<Message>) => {
@@ -202,12 +232,14 @@ export function Timeline({ ref, target, events, onNotice }: {
     const isUnread = item.id === unreadId;
     const grouped = previous && !newDay && !isUnread && previous.user_id === item.user_id && !previous.delivery
       && !item.delivery && previous.id !== rootId && item.create_at - previous.create_at < 5 * 60 * 1000;
-    return <View onLayout={index === 0 ? measureLatest : undefined}>
+    return <View onLayout={event => measureRow(item.id, event.nativeEvent.layout.height)}>
       <MessageRow message={item} author={workspace.users[item.user_id]} ownId={account.user.id}
+        expanded={expanded.has(item.id)} toggle={toggle}
         grouped={!!grouped} day={newDay} unread={isUnread} colors={colors} compact={prefs.compact}
         focused={item.id === highlight} saved={workspace.saved.has(item.id)} inThread={!!rootId} events={events} />
     </View>;
-  }, [account.user.id, colors, events, highlight, prefs.compact, rootId, unreadId, data, measureLatest, workspace.saved, workspace.users]);
+  }, [account.user.id, colors, events, highlight, prefs.compact, rootId, unreadId, data, measureRow, workspace.saved, workspace.users,
+    expanded, toggle]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -223,6 +255,7 @@ export function Timeline({ ref, target, events, onNotice }: {
         onScroll={recordScroll} scrollEventThrottle={32}
         onScrollBeginDrag={() => {
           dragging.current = true;
+          resize.current = undefined;
           setLookup(undefined);
           jump(undefined);
           setAway(current => current ?? latest?.id);

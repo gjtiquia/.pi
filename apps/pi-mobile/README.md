@@ -26,6 +26,9 @@ While reading history, you can keep typing and scroll without closing the keyboa
 Older pages load as you approach them. New posts show a count on Latest instead of taking you away from what you're reading.
 Tap Latest to follow again. Returning from a thread keeps the channel where you left it.
 
+Tap Expand message to read a long post inline. Edits keep it open. Collapse it from the top or bottom.
+Exceptionally large or complex messages use continuous plain text instead of building an unbounded Markdown view.
+
 ## What works offline
 
 - Previously downloaded messages, files and drafts remain available locally. Opening a conversation fetches recent history.

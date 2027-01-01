@@ -1,57 +1,45 @@
 import { useNavigation } from '@react-navigation/native';
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { type light, type Screen, useWorkspace } from '../../ui';
 import { CodeBlock, CopyButton, MarkdownAction, monospace } from './code';
-import { pageEnd, parseMessage, safeWebLink, type MarkdownNode } from './parse';
+import { pageEnd, parseMessage, plainTextBlocks, safeWebLink, type MarkdownNode } from './parse';
 
-type Appearance = { colors: typeof light; fontSize: number; compact: boolean };
+type Appearance = { colors: typeof light; fontSize: number; compact: boolean; expanded: boolean };
+export type ToggleMessage = (id: string, anchor: 'start' | 'end') => void;
+type Body = { text: string; id: string; expanded: boolean; toggle: ToggleMessage };
 
-export function MarkdownBody({ text }: { text: string }) {
+export function MarkdownBody(props: Body) {
   const { colors, prefs } = useWorkspace();
-  return <MessageContent text={text} colors={colors} fontSize={prefs.fontSize} compact={prefs.compact} />;
+  return <MessageContent {...props} colors={colors} fontSize={prefs.fontSize} compact={prefs.compact} />;
 }
 
-// Workspace updates independently of message text and appearance.
-const MessageContent = memo(function MessageContent({ text, ...appearance }: { text: string } & Appearance) {
-  const nodes = useMemo(() => parseMessage(text), [text]);
-  return nodes ? <Blocks nodes={nodes} appearance={appearance} /> : <LargeMessage text={text} {...appearance} />;
-});
+// Key expansion by post in the timeline, not by changing text or the lifetime of a virtualized row.
+const MessageContent = memo(function MessageContent({ text, id, toggle, ...appearance }: Body & Appearance) {
+  const { colors, fontSize, expanded } = appearance;
+  const nodes = useMemo(() => parseMessage(text, expanded), [text, expanded]);
+  if (nodes && !expanded) return <Blocks nodes={nodes} appearance={appearance} />;
 
-function LargeMessage({ text, colors, fontSize }: { text: string } & Appearance) {
-  const [reader, setReader] = useState<{ source: string; starts: number[] }>({ source: text, starts: [] });
-  // Conversation rows may be recycled for a different message.
-  if (reader.source !== text) setReader({ source: text, starts: [] });
+  const textStyle = { color: colors.text, fontSize };
+  if (!expanded) {
+    const preview = text.slice(0, pageEnd(text, 0, 500, 7)).trimEnd();
+    return <View style={styles.reader}>
+      <Text selectable textBreakStrategy="simple" style={textStyle}>{preview}…</Text>
+      <MarkdownAction colors={colors} expanded={false} onPress={() => toggle(id, 'start')}>Expand message</MarkdownAction>
+    </View>;
+  }
 
-  const { starts } = reader;
-  const expanded = starts.length > 0;
-  const start = starts[starts.length - 1] ?? 0;
-  const end = expanded ? pageEnd(text, start, 3_200, 55) : pageEnd(text, 0, 500, 7);
-  const visible = text.slice(start, end);
-
-  return (
-    <View style={styles.reader}>
-      {expanded && <Text style={{ color: colors.muted }}>Plain text · Page {starts.length}</Text>}
-      <Text selectable textBreakStrategy="simple" style={{ color: colors.text, fontSize }}>
-        {expanded ? visible : `${visible.trimEnd()}…`}
-      </Text>
-      {expanded && <View style={styles.actions}>
-        {starts.length > 1 && <MarkdownAction colors={colors} onPress={() => setReader({ source: text, starts: starts.slice(0, -1) })}>
-          Previous page
-        </MarkdownAction>}
-        {end < text.length && <MarkdownAction colors={colors} onPress={() => setReader({ source: text, starts: [...starts, end] })}>
-          Next page
-        </MarkdownAction>}
-      </View>}
-      <View style={styles.actions}>
-        <MarkdownAction colors={colors} expanded={expanded} onPress={() => setReader({ source: text, starts: expanded ? [] : [0] })}>
-          {expanded ? 'Collapse message' : 'Expand message'}
-        </MarkdownAction>
-        {expanded && <CopyButton text={text} colors={colors} noun="message" />}
-      </View>
+  return <View style={styles.reader}>
+    <View style={styles.actions}>
+      <MarkdownAction colors={colors} expanded onPress={() => toggle(id, 'start')}>Collapse message</MarkdownAction>
+      <CopyButton text={text} colors={colors} noun="message" />
     </View>
-  );
-}
+    {nodes ? <Blocks nodes={nodes} appearance={appearance} /> :
+      <View>{plainTextBlocks(text).map((block, index) =>
+        <Text key={index} selectable textBreakStrategy="simple" style={textStyle}>{block}</Text>)}</View>}
+    <MarkdownAction colors={colors} expanded onPress={() => toggle(id, 'end')}>Collapse message</MarkdownAction>
+  </View>;
+});
 
 function Blocks({ nodes, appearance }: { nodes: MarkdownNode[]; appearance: Appearance }) {
   return <View style={{ gap: appearance.compact ? 4 : 8 }}>{nodes.map((node, index) => (
@@ -91,7 +79,8 @@ function Block({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
     case 'fence':
     case 'code_block': {
       const language = /^[\w+#.-]{1,24}(?=\s|$)/.exec(token.info.trim())?.[0] ?? '';
-      return <CodeBlock key={`${language}:${token.content}`} code={token.content} language={language} colors={colors} fontSize={Math.max(11, fontSize - 1)} />;
+      return <CodeBlock code={token.content} language={language} colors={colors}
+        initiallyExpanded={appearance.expanded} fontSize={Math.max(11, fontSize - 1)} />;
     }
     case 'hr':
       return <View style={[styles.rule, { backgroundColor: colors.line }]} />;

@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { displayName, type Delivery, type Message, type User } from '../../model';
 import type { Workspace } from '../../ui';
-import { MarkdownBody } from '../markdown';
+import { MarkdownBody, type ToggleMessage } from '../markdown';
 import { AttachmentTile, messageAttachments, type Attachment } from './attachments';
 import { dayLabel, emojiLabel, timeLabel } from './text';
 
@@ -19,10 +19,10 @@ export type MessageEvents = {
 };
 
 export const MessageRow = memo(function MessageRow({ message, author, ownId, colors, grouped, day, unread,
-  compact, focused, saved, inThread, events }: {
+  compact, focused, saved, inThread, events, expanded, toggle }: {
   message: Message; author?: User; ownId: string; colors: Workspace['colors']; grouped: boolean;
   day: boolean; unread: boolean; compact: boolean; focused: boolean; saved: boolean; inThread: boolean;
-  events: MessageEvents;
+  events: MessageEvents; expanded: boolean; toggle: ToggleMessage;
 }) {
   const name = displayName(author);
   const time = timeLabel(message.create_at);
@@ -69,7 +69,7 @@ export const MessageRow = memo(function MessageRow({ message, author, ownId, col
             {message.is_pinned && <Text style={[styles.detail, { color: colors.accent }]}><Ionicons name="pin" size={11} /> Pinned</Text>}
             {saved && <Text style={[styles.detail, { color: colors.accent }]}><Ionicons name="bookmark" size={11} /> Saved</Text>}
           </View>}
-          {!!message.message && <MarkdownBody text={message.message} />}
+          {!!message.message && <MarkdownBody id={message.id} text={message.message} expanded={expanded} toggle={toggle} />}
           {!!message.edit_at && <Text style={[styles.detail, { color: colors.muted }]}>Edited</Text>}
           {files.map(file => <AttachmentTile key={file.fileId ?? file.uri ?? file.name}
             attachment={file} onOpen={() => events.attachment(file)} />)}
