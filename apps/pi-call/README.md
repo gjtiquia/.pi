@@ -103,6 +103,32 @@ This typechecks, builds the client and runs tests with mock provider responses. 
 Run `npm test` in `agent/extensions/remote-mode/` for command and session integration tests.
 After client changes, rebuild and refresh the page. Stop and start the server after backend changes or a new build.
 
+### Browser tests
+
+From `apps/pi-call/`, use Bun and Node.js 22.12+ with the locked dependencies installed:
+
+```bash
+# Once per Playwright version. The tests use full Chromium, not the headless shell.
+bun run playwright install chromium --no-shell
+
+bun run test:browser
+```
+
+This builds the app and runs Playwright on desktop Chromium and a 360×640 phone viewport.
+Use `bun run test:browser --project=phone` for just the phone layout.
+If a test fails, open the trace in `test-results/` using the command Playwright prints.
+
+Each test runs a disposable loopback server with a simulated Pi session and Chromium's fake microphone.
+Gemini and Grok sockets are intercepted. Both OpenAI modes use a second local WebRTC peer that echoes the audio.
+No API keys, real microphone, running Pi session or Tailscale connection are needed.
+The suite exercises the browser and server together, not speech recognition or live provider availability.
+
+For an optional **live** check, follow [Call a session](#call-a-session) with a non-sensitive session and your chosen provider.
+Ask “Tell Pi to reply with just the word apricot,” check that Pi receives the forwarded request and listen for its result.
+This manual check can incur charges and is never run by the tests.
+
+### Implementation
+
 Pi Call adapts [OpenCode Mobile's voice protocols](https://github.com/anomalyco/opencode-mobile/tree/dev/ios/OpenCode/Voice)
 for one fixed Pi session. See the [upstream license](NOTICE) for attribution.
 
