@@ -248,7 +248,7 @@ export function registerCall(
 			try {
 				// The normal session path keeps all Pi guards, including discuss mode. `sendUserMessage`
 				// returns void: the receipt acknowledges submission, not provider acceptance or completion.
-				pi.sendUserMessage(request.text, {
+				pi.sendUserMessage(`[Forwarded Request from Call]\n\n${request.text}`, {
 					expandPromptTemplates: false,
 					deliverAs: request.delivery === "steer" ? "steer" : "followUp",
 				});

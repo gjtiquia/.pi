@@ -53,7 +53,7 @@ test("subscription sends only visible text from Pi's edited active projection", 
 	assert.equal(f.stops, 1);
 });
 
-test("prompts use literal Pi messages and issue receipts without echoing text", async () => {
+test("queued and steered prompts get a call label without changing the raw text or echoing it in receipts", async () => {
 	const f = createFixture();
 	await f.start();
 	f.request({ type: "prompt", id: "one", text: "  Keep these spaces.\nAnd this line.", delivery: "queue" });
@@ -64,9 +64,9 @@ test("prompts use literal Pi messages and issue receipts without echoing text", 
 		f.request({ type: "prompt", id: `blocked-${index}`, text, delivery: "queue" });
 	}
 	assert.deepEqual(f.prompts, [
-		["  Keep these spaces.\nAnd this line.", { deliverAs: "followUp", expandPromptTemplates: false }],
-		["Steer this way", { deliverAs: "steer", expandPromptTemplates: false }],
-		[`Can I open ${url}?`, { deliverAs: "followUp", expandPromptTemplates: false }],
+		["[Forwarded Request from Call]\n\n  Keep these spaces.\nAnd this line.", { deliverAs: "followUp", expandPromptTemplates: false }],
+		["[Forwarded Request from Call]\n\nSteer this way", { deliverAs: "steer", expandPromptTemplates: false }],
+		[`[Forwarded Request from Call]\n\nCan I open ${url}?`, { deliverAs: "followUp", expandPromptTemplates: false }],
 	]);
 	const receipts = f.events.filter(event => event.type === "receipt");
 	assert.deepEqual(receipts.map(({ id, accepted }) => [id, accepted]), [
@@ -152,7 +152,7 @@ test("compaction rejects new prompts and reports later dispatches as unconfirmed
 	f.request({ type: "prompt", id: "blocked", text: "Try during compaction", delivery: "queue" });
 	await f.fire("session_compact_failed");
 	f.request({ type: "prompt", id: "ready", text: "Try after compaction", delivery: "queue" });
-	assert.deepEqual(f.prompts.map(([prompt]) => prompt), ["Try after compaction"]);
+	assert.deepEqual(f.prompts.map(([prompt]) => prompt), ["[Forwarded Request from Call]\n\nTry after compaction"]);
 	assert.deepEqual(f.events.filter(event => event.type === "receipt"), [
 		{ type: "receipt", id: "blocked", text: "Wait for Pi's context compaction to finish before retrying.", accepted: false },
 		{ type: "receipt", id: "ready", text: "Submitted to Pi; delivery is not confirmed.", accepted: true },
