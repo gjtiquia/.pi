@@ -65,13 +65,13 @@ The first build generates a private signing identity under `.signing/`. Back up 
 Never commit or share it. Android won't install an update signed with a different key over your existing app.
 
 ```bash
-# Optional: use a disposable, unlocked Android emulator at the login screen or demo Home.
+# Optional: use a disposable emulator with a docked software keyboard and no real accounts.
+# Start unlocked at sign-in or demo Home. The test removes and recreates the demo.
 adb devices
 export ANDROID_SERIAL=emulator-5554
 adb install --no-incremental -r dist/pi-mobile.apk
 bun run test:android
 ```
 
-The device check writes a demo message and restarts the app. It refuses to run on a physical phone.
 For remaining checks see [verification](docs/verification.md).
 For design tradeoffs see [engineering references](docs/references/README.md).

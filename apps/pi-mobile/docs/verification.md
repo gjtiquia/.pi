@@ -4,14 +4,22 @@ Start with the [build and demo commands](../README.md#development). The demo has
 Use an account and channel authorized for testing. Never embed a real token in a fixture, APK, test script or shell command.
 A test bot may be able to read unrelated channels. Don't dump its event stream, authorization headers or post bodies into logs.
 
-## Device checks
+## Android regressions
 
-- Open a thread in Release. With the keyboard open, check that the composer and send button are visible.
-  Confirm code scrolls horizontally, and enlarge the font in Settings before trying again.
-- Search locally, then remove the demo through Settings. Reopen it. This exercises closing a database with an FTS5 index.
-  On Android with Expo SQLite 55 the default statement sweep could abort inside `exsqlite3_finalize` on close.
-  Check `adb logcat -b crash` for native crashes, not only React Native errors.
-  See the option in [storage](../src/features/storage/index.ts).
+[The emulator test](../tests/android-smoke.ts) resets the offline demo, including its drafts and local history.
+Use a disposable emulator with no real accounts. Only the draft check should restart the app:
+
+- Force-stop with a draft, reopen General and bring up the software keyboard.
+  The test checks the composer and Send button against Android's keyboard inset, then taps Send with the keyboard open.
+  A covered button can still be present in the UI hierarchy. If the inset is missing, enable the docked on-screen keyboard.
+- Search for the sent message to exercise FTS5, then remove the demo through Settings.
+  The test checks that the app process stays alive through removal, reopening and searching the fresh database.
+  A force-stop here would bypass the close path. Expo SQLite 55's default statement sweep caused a crash in `exsqlite3_finalize`.
+  Check `adb logcat -b crash` and the [storage option](../src/features/storage/index.ts).
+
+## Manual device checks
+
+- Open a thread in Release. Confirm code scrolls horizontally, and enlarge the font in Settings before trying again.
 - On your first real login skip setup. Return through Settings. Grant and deny notifications, then change battery optimization.
   Check that Android's actual state is reflected, including after returning from the system UI.
 - Lock the device. From a second account send a new post, a mention and a reply in the test channel.
@@ -27,7 +35,7 @@ A test bot may be able to read unrelated channels. Don't dump its event stream, 
 - `bun run check` checks types, catches floating promises and keeps direct network, token and SQLite imports out of chat screens.
   Its database tests exercise the real SQL through Bun SQLite, not the Android native bridge.
 - `bun run apk` adds Android compilation, native notification policy tests and APK signing verification.
-- `bun run test:android` drives the installed app, including an application restart and on-device search.
+- `bun run test:android` drives the installed app through the [Android regressions](#android-regressions).
   None of the commands needs a real account. A green run doesn't prove your server settings or phone power policy work.
 
 ## Investigating a failure
