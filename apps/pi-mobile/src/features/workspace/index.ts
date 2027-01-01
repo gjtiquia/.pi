@@ -277,12 +277,21 @@ export function createWorkspace({ account, api, store, changed, notice }: Option
       setChannelPush: (id, level) => mutate(api.setChannelPushAsync(id, level), 'Could not change notification settings.'),
       toggleMute: id => mutate(api.muteAsync(id, !rooms.find(room => room.id === id)?.muted), 'Could not change notification settings.'),
       markUnread: post => mutate(api.unreadAsync(post.id, post.root_id, teamId), 'Could not mark unread.'),
-      markRead(target, latestId) {
+      async markReadAsync(target, latestId) {
         const { channelId, rootId } = target;
-        if (closed || status !== 'online' || focused !== target || caughtUp !== conversationKey(target)) return;
+        if (closed || status !== 'online' || focused !== target || caughtUp !== conversationKey(target)) return false;
         const last = store.post(latestId);
-        if (!last || last.channel_id !== channelId || (last.root_id || undefined) !== rootId) return;
-        mutate(api.readAsync(channelId, rootId, teamId, last.create_at), 'Could not update read status.');
+        if (!last || last.channel_id !== channelId || (last.root_id || undefined) !== rootId) return false;
+        const generation = epoch;
+        try {
+          await api.readAsync(channelId, rootId, teamId, last.create_at);
+        } catch {
+          if (active(generation)) notice('Could not update read status.');
+          return false;
+        }
+        if (!active(generation)) return false;
+        requestRefresh(false);
+        return true;
       },
       search: query => store.search(query).filter(post => visibleIds.has(post.channel_id)),
       async searchServerAsync(query) {
@@ -330,8 +339,6 @@ export function createWorkspace({ account, api, store, changed, notice }: Option
       },
       getDraft: target => store.read(`draft:${conversationKey(target)}`, { text: '', uploads: [] }),
       setDraft: (target, draft) => store.put(`draft:${conversationKey(target)}`, draft),
-      getScroll: target => store.read(`scroll:${conversationKey(target)}`, 0),
-      setScroll: (target, offset) => store.put(`scroll:${conversationKey(target)}`, offset),
       send: store.queue,
       retry: store.retry,
       cancel: store.cancel,
@@ -362,6 +369,15 @@ export function createWorkspace({ account, api, store, changed, notice }: Option
         if (!closed) merge([{ ...store.post(post.id) ?? post, is_pinned: !post.is_pinned }]);
       },
       permalink: post => `${account.url}/${team?.name ?? '_redirect'}/pl/${post.id}`,
+      async resolvePermalinkAsync(url) {
+        // Never pass a URL from message text to the authenticated transport.
+        if (!url.startsWith(account.url + '/')) return;
+        const match = /^\/([\w-]+)\/pl\/([\w-]+)\/?(?:[?#].*)?$/.exec(url.slice(account.url.length));
+        if (!match || (match[1] !== team?.name && match[1] !== '_redirect')) return;
+        const post = store.post(match[2]) ?? await api.postAsync(match[2]);
+        if (closed || post.delete_at || !visibleIds.has(post.channel_id)) return;
+        return { channelId: post.channel_id, rootId: post.root_id || post.id, focusId: post.id };
+      },
     };
   }
 

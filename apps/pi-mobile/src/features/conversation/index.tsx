@@ -67,7 +67,7 @@ function Conversation({ navigation, route }: Screen<'Conversation'>) {
   function openPinned(post: Post) {
     const pinnedRoot = post.root_id || undefined;
     if (pinnedRoot === rootId && post.channel_id === channelId) {
-      if (!timeline.current?.focusPost(post.id)) navigation.setParams({ focusId: post.id });
+      timeline.current?.focusPost(post.id);
       return;
     }
     navigation.push('Conversation', { channelId: post.channel_id, rootId: pinnedRoot, focusId: post.id });

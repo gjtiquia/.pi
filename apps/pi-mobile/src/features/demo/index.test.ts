@@ -1,5 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import type { Directory, Transport, SocketUpdate } from '../../transport';
+import { parseMessage } from '../markdown/parse';
+import { createDemoSeed } from './fixtures';
 import { createDemoTransport, demoAccount } from './index';
 
 function room(directory: Directory, name: string) {
@@ -170,6 +172,129 @@ test('local subscriptions deliver post updates and stop on unsubscribe or logout
   await transport.logoutAsync();
   await transport.pinAsync(post.id, true);
   expect(updates).toHaveLength(received);
+});
+
+test('Scroll Lab pages 150 short roots below a tall report and provides a long thread near the end', async () => {
+  const transport = createDemoTransport();
+  const directory = await transport.directoryAsync();
+  const lab = room(directory, 'scroll-lab');
+  expect(lab).toMatchObject({ id: 'demo-scroll-lab', display_name: 'Scroll Lab', type: 'O', total_msg_count: 151 });
+  expect(directory.favorites).not.toContain(lab.id);
+
+  const roots = await transport.postsAsync(lab.id);
+  const firstPageSize = roots.length;
+  while (roots.length < lab.total_msg_count!) {
+    const page = await transport.postsAsync(lab.id, { before: roots.at(-1)!.id });
+    if (!page.length) break;
+    roots.push(...page);
+  }
+  expect(firstPageSize).toBeLessThan(roots.length);
+  expect(await transport.postsAsync(lab.id, { before: roots.at(-1)!.id })).toEqual([]);
+  const [report, ...entries] = roots;
+  expect(entries.reverse().map(post => post.message)).toEqual(Array.from({ length: 150 }, (_, index) =>
+    `Entry ${String(index + 1).padStart(3, '0')}`));
+  for (const post of roots) {
+    expect(post.root_id).toBe('');
+    expect(post.metadata?.reactions?.map(reaction => reaction.emoji_name)).toEqual(['eyes', 'rocket']);
+    expect(post.metadata?.reactions?.every(reaction => reaction.post_id === post.id && reaction.user_id !== demoAccount.user.id)).toBe(true);
+  }
+  const paragraphs = parseMessage(report.message);
+  expect(paragraphs!.length).toBeGreaterThan(30);
+  expect(paragraphs?.at(-1)?.children[0].children[0].token.content).toBe('End of report');
+
+  const threaded = entries.find(post => post.message === 'Entry 148')!;
+  expect(threaded.reply_count).toBe(64);
+  const [root, ...replies] = await transport.threadAsync(threaded.id);
+  expect(root).toEqual(threaded);
+  expect(replies).toHaveLength(root.reply_count!);
+  expect(replies.at(-1)?.message).toBe('Thread latest');
+});
+
+test('Scroll Lab migrates an existing demo workspace without replacing its data or reseeding on reopen', async () => {
+  const persist = createPersistence();
+  const legacy = createDemoSeed();
+  legacy.favorites.push('demo-general');
+  legacy.sequence = 31;
+  persist.put('demo-workspace-v1', legacy);
+
+  const migrated = createDemoTransport(persist);
+  const directory = await migrated.directoryAsync();
+  const lab = room(directory, 'scroll-lab');
+  expect(directory.favorites).toEqual(legacy.favorites);
+  expect(room(directory, 'general').total_msg_count).toBe(2);
+  const [report] = await migrated.postsAsync(lab.id);
+  const local = await send(migrated, lab.id, 'My scroll note', 'scroll-lab-local');
+  expect(local).toMatchObject({ id: 'demo-post-32' });
+  expect(local.create_at).toBeGreaterThan(report.create_at);
+  await migrated.unreadAsync(local.id);
+
+  const reopened = createDemoTransport(persist);
+  const reopenedDirectory = await reopened.directoryAsync();
+  expect(room(reopenedDirectory, 'scroll-lab').total_msg_count).toBe(152);
+  expect(reopenedDirectory.members.find(member => member.channel_id === lab.id)?.last_viewed_at).toBe(local.create_at - 1);
+  expect((await reopened.postsAsync(lab.id))[0]).toEqual(local);
+});
+
+test('adding and removing eyes delivers sequential incoming posts through the socket and history', async () => {
+  const persist = createPersistence();
+  const transport = createDemoTransport(persist);
+  const lab = room(await transport.directoryAsync(), 'scroll-lab');
+  const [, target] = await transport.postsAsync(lab.id);
+  const updates: SocketUpdate[] = [];
+  transport.subscribe(() => {}, update => updates.push(update));
+  await Promise.resolve();
+
+  await transport.reactAsync(target.id, 'eyes', false);
+  await transport.reactAsync(target.id, 'eyes', false); // An idempotent retry is not a tap.
+  await transport.reactAsync(target.id, 'eyes', true);
+  const incoming = updates.flatMap(update => update.type === 'post' ? [update.post] : []);
+  expect(incoming.map(post => post.message)).toEqual(['Incoming 1', 'Incoming 2']);
+  expect(incoming.every(post => post.channel_id === lab.id && post.root_id === '' && post.user_id !== demoAccount.user.id)).toBe(true);
+  expect(updates.filter(update => update.type === 'reaction').map(update => update.removed)).toEqual([false, true]);
+  expect((await transport.threadAsync(target.id))[0].metadata).toEqual(target.metadata);
+
+  const reopened = createDemoTransport(persist);
+  expect((await reopened.postsAsync(lab.id)).slice(0, 2)).toEqual([incoming[1], incoming[0]]);
+  await reopened.reactAsync(incoming[1].id, 'eyes', false);
+  expect((await reopened.postsAsync(lab.id))[0].message).toBe('Incoming 3');
+});
+
+test('rocket edits only the latest root in place and toggling it off restores the shorter body', async () => {
+  const persist = createPersistence();
+  const transport = createDemoTransport(persist);
+  const lab = room(await transport.directoryAsync(), 'scroll-lab');
+  const [report, target] = await transport.postsAsync(lab.id);
+  const updates: SocketUpdate[] = [];
+  transport.subscribe(() => {}, update => updates.push(update));
+  await Promise.resolve();
+
+  await transport.reactAsync(target.id, 'rocket', false);
+  const [grown, tapped] = await transport.postsAsync(lab.id);
+  expect(grown).toMatchObject({ id: report.id, create_at: report.create_at, edit_at: expect.any(Number) });
+  expect(grown.message.length).toBeGreaterThan(report.message.length);
+  expect(parseMessage(grown.message)?.at(-1)?.children[0].children[0].token.content).toBe('End of report');
+  expect(updates.filter(update => update.type === 'post')).toEqual([{ type: 'post', post: grown }]);
+  expect(tapped.message).toBe(target.message);
+  expect(tapped.edit_at).toBeUndefined();
+  expect(tapped.metadata?.reactions).toContainEqual({ post_id: tapped.id, emoji_name: 'rocket', user_id: demoAccount.user.id });
+
+  const reopened = createDemoTransport(persist);
+  expect((await reopened.postsAsync(lab.id))[0]).toEqual(grown);
+  await reopened.reactAsync(target.id, 'rocket', true);
+  expect((await reopened.postsAsync(lab.id))[0]).toMatchObject({ id: report.id, message: report.message });
+
+  await reopened.reactAsync(target.id, 'eyes', false);
+  const [incoming] = await reopened.postsAsync(lab.id);
+  await reopened.reactAsync(incoming.id, 'rocket', false);
+  const [expandedIncoming, unchangedReport] = await reopened.postsAsync(lab.id);
+  expect(expandedIncoming.id).toBe(incoming.id);
+  expect(expandedIncoming.message.split('\n\n').at(-1)).toBe('End of report');
+  expect(expandedIncoming.metadata?.reactions).toContainEqual({ post_id: incoming.id, emoji_name: 'rocket', user_id: demoAccount.user.id });
+  expect(unchangedReport.message).toBe(report.message);
+  await reopened.reactAsync(incoming.id, 'rocket', true);
+  const [restoredIncoming] = await reopened.postsAsync(lab.id);
+  expect(restoredIncoming.message).toBe('Incoming 1');
+  expect(restoredIncoming.metadata).toEqual(incoming.metadata);
 });
 
 test('attachment entry points reject without reading files or connecting to a server', async () => {

@@ -158,9 +158,16 @@ function initialize(db: SQLiteDatabase, account: Account, transport: Transport, 
       return db.getAllSync<StoredPost>(`SELECT data FROM posts
         WHERE id IN (SELECT value FROM json_each(?)) AND data IS NOT NULL`, JSON.stringify(ids)).map(decode);
     },
-    messages(target, limit) {
+    messages(target, limit, retainFrom) {
       if (!Number.isSafeInteger(limit) || limit <= 0) return [];
       const { channelId, rootId } = target;
+      if (retainFrom) {
+        const newer = db.getFirstSync<{ count: number }>(`SELECT count(*) AS count FROM posts
+          WHERE channel = ? AND root = ? AND data IS NOT NULL AND (created, id) >
+          (SELECT created, id FROM posts WHERE id = ? AND channel = ? AND root = ? AND data IS NOT NULL)`,
+        channelId, rootId ?? '', retainFrom, channelId, rootId ?? '');
+        limit += newer?.count ?? 0;
+      }
       const pending = outbox.messages(target, limit);
       const rows = db.getAllSync<StoredPost>(`SELECT data FROM posts WHERE channel = ? AND root = ? AND data IS NOT NULL
         AND created >= CASE WHEN ? = '' THEN coalesce((SELECT oldest FROM history WHERE channel = ?), 0) ELSE 0 END

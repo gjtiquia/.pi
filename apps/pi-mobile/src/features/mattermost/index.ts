@@ -109,6 +109,9 @@ export function createTransport(session: Session): Transport {
     directAsync(userIdToMessage) {
       return api.jsonAsync<Channel>('/channels/direct', { method: 'POST', json: [userId, userIdToMessage] });
     },
+    postAsync(postId) {
+      return api.jsonAsync<Post>(postRoute(postId));
+    },
     async postsAsync(channelId, options = {}) {
       // The caller owns timeline/history pagination via the before or after anchor.
       const cursor = options.since !== undefined ? { since: options.since } : {

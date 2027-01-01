@@ -49,7 +49,8 @@ export function existingDirectRoom(rooms: Room[], ownId: string, otherId: string
 }
 
 export function postTarget(post: Post, openAsThread = false): Target {
-  return { channelId: post.channel_id, rootId: post.root_id || (openAsThread ? post.id : undefined), focusId: post.id };
+  if (openAsThread) return { channelId: post.channel_id, rootId: post.root_id || post.id };
+  return { channelId: post.channel_id, rootId: post.root_id || undefined, focusId: post.id };
 }
 
 export function accountHost(account: Account) {

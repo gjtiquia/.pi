@@ -20,6 +20,7 @@ export interface Transport {
   usersAsync(ids: string[]): Promise<User[]>;
   findUsersAsync(query: string, teamId?: string): Promise<User[]>;
   directAsync(userId: string): Promise<Channel>;
+  postAsync(postId: string): Promise<Post>;
   postsAsync(channelId: string, options?: { before?: string; after?: string; since?: number }): Promise<Post[]>;
   threadAsync(rootId: string): Promise<Post[]>;
   threadsAsync(teamId: string): Promise<Thread[]>;

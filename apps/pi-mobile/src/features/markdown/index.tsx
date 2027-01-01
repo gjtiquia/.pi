@@ -1,6 +1,7 @@
+import { useNavigation } from '@react-navigation/native';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { type light, useWorkspace } from '../../ui';
+import { type light, type Screen, useWorkspace } from '../../ui';
 import { CodeBlock, CopyButton, MarkdownAction, monospace } from './code';
 import { pageEnd, parseMessage, safeWebLink, type MarkdownNode } from './parse';
 
@@ -113,10 +114,7 @@ function renderInline(nodes: MarkdownNode[], colors: typeof light): ReactNode[] 
         const url = safeWebLink(token.attrGet('href'));
         if (!url) return renderInline(children, colors);
 
-        return <Text key={index} accessibilityRole="link" style={[styles.link, { color: colors.accent }]}
-          onPress={() => Linking.openURL(url).catch(() => Alert.alert('Could not open this link.'))}>
-          {renderInline(children, colors)}
-        </Text>;
+        return <MessageLink key={index} url={url}>{renderInline(children, colors)}</MessageLink>;
       }
       case 'image': return <Text key={index} style={{ color: colors.muted }}>{token.content ? `[Image: ${token.content}]` : '[Image]'}</Text>;
       case 'softbreak':
@@ -124,6 +122,26 @@ function renderInline(nodes: MarkdownNode[], colors: typeof light): ReactNode[] 
       default: return token.content;
     }
   });
+}
+
+function MessageLink({ url, children }: { url: string; children: ReactNode }) {
+  const navigation = useNavigation<Screen<'Conversation'>['navigation']>();
+  const { colors, resolvePermalinkAsync } = useWorkspace();
+
+  async function openAsync() {
+    try {
+      const target = await resolvePermalinkAsync(url);
+      if (!navigation.isFocused()) return;
+      if (target) navigation.push('Conversation', target);
+      else await Linking.openURL(url);
+    } catch {
+      Alert.alert('Could not open this link.');
+    }
+  }
+
+  return <Text accessibilityRole="link" style={[styles.link, { color: colors.accent }]} onPress={() => void openAsync()}>
+    {children}
+  </Text>;
 }
 
 function Table({ node, appearance }: { node: MarkdownNode; appearance: Appearance }) {

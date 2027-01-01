@@ -44,21 +44,19 @@ export type Workspace = {
   toggleMute(channelId: string): void;
   markUnread(post: Post): void;
   caughtUp?: string;
-  markRead(target: Target, latestId: string): void;
+  markReadAsync(target: Target, latestId: string): Promise<boolean>;
   search(query: string): Post[];
   searchServerAsync(query: string): Promise<Post[]>;
   savedPosts(): Post[];
   pinsAsync(channelId: string): Promise<Post[]>;
   openDirectAsync(userId: string): Promise<string>;
   findUsersAsync(query: string): Promise<User[]>;
-  messages(target: Target, limit: number): Message[];
+  messages(target: Target, limit: number, retainFrom?: string): Message[];
   // active conversation for sync; cleanup must release the previous target
   watch(target: Target): () => void;
   olderAsync(target: Target, before: string): Promise<boolean>;
   getDraft(target: Target): Draft;
   setDraft(target: Target, draft: Draft): void;
-  getScroll(target: Target): number;
-  setScroll(target: Target, offset: number): void;
   send(target: Target, draft: Draft): void;
   retry(id: string): void;
   cancel(id: string): void;
@@ -68,6 +66,7 @@ export type Workspace = {
   toggleSaveAsync(post: Post): Promise<void>;
   togglePinAsync(post: Post): Promise<void>;
   permalink(post: Post): string;
+  resolvePermalinkAsync(url: string): Promise<Target | undefined>;
   // Download privately into account storage and return a local file URI. Never expose bearer credentials in UI.
   downloadAsync(fileId: string, name: string): Promise<string>;
   // Copy from picker cache into account storage before adding to a draft.

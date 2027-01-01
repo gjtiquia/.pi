@@ -51,7 +51,7 @@ describe('message destinations', () => {
   test('channel messages focus in channel, replies focus in thread, and followed roots open as threads', () => {
     expect(postTarget(post)).toEqual({ channelId: 'channel', focusId: 'message', rootId: undefined });
     expect(postTarget({ ...post, root_id: 'parent' })).toEqual({ channelId: 'channel', focusId: 'message', rootId: 'parent' });
-    expect(postTarget(post, true)).toEqual({ channelId: 'channel', focusId: 'message', rootId: 'message' });
+    expect(postTarget(post, true)).toEqual({ channelId: 'channel', rootId: 'message' });
   });
 
   test('attachment-only posts have a meaningful preview', () => {

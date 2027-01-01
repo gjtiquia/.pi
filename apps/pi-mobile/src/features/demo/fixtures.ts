@@ -36,7 +36,7 @@ const firstPostAt = Date.UTC(2026, 4, 18, 9);
 const mainPostAt = Date.UTC(2026, 4, 20, 9);
 const minute = 60_000;
 const checkCases = [
-  'reopening a conversation restores its scroll position',
+  'reopening a conversation starts at the latest message',
   'a draft stays with its conversation after switching channels',
   'a long code block scrolls without moving the message list sideways',
   'a reply opens with the right root message',

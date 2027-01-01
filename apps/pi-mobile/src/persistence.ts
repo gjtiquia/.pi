@@ -13,7 +13,8 @@ export interface LocalStore {
   post(id: string): Post | undefined;
   posts(ids: string[]): Post[];
   // Oldest first with pending rows. Root plus replies for a thread, roots only for a channel.
-  messages(target: Target, limit: number): Message[];
+  // When reading away from latest, additional messages after retainFrom don't consume the limit.
+  messages(target: Target, limit: number, retainFrom?: string): Message[];
   search(query: string): Post[];
   pins(channelId: string): Post[];
   // Remove cached messages in channels no longer joined on a successful directory refresh.

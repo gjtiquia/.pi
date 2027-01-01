@@ -45,6 +45,26 @@ test('an offline thread reply survives closing the account and drains once after
   second.close();
 });
 
+test('in-app permalinks target a specific reply; external links never enter the signed-in transport', async () => {
+  const api = createDemoTransport();
+  const store = openStore(demoAccount, api, () => {});
+  stores.push(store);
+  const workspace = createWorkspace({ account: demoAccount, store, api, changed() {}, notice() {} });
+  workspace.start();
+  await tick();
+  const view = workspace.snapshot();
+  const reply = await api.postAsync('demo-release-reply');
+  const url = view.permalink(reply);
+  const expected = { channelId: reply.channel_id, rootId: reply.root_id, focusId: reply.id };
+  expect(await view.resolvePermalinkAsync(url)).toEqual(expected);
+  store.merge([reply]);
+  api.postAsync = async () => { throw new Error('Unexpected network access'); };
+  expect(await view.resolvePermalinkAsync(url)).toEqual(expected);
+  expect(await view.resolvePermalinkAsync('https://demo.invalid.example/field-notes/pl/unknown')).toBeUndefined();
+  expect(await view.resolvePermalinkAsync('https://demo.invalid/another-team/pl/unknown')).toBeUndefined();
+  workspace.close();
+});
+
 test('a late first sync cannot replace cached access after pausing or re-enable offline delivery', async () => {
   const api = createDemoTransport();
   const directory = await api.directoryAsync();
@@ -82,13 +102,13 @@ test('a late read timer cannot acknowledge cached or unfocused messages before a
   const unfocus = view.watch(target);
   store.merge(history);
   const latest = history.at(-1)!;
-  view.markRead(target, latest.id);
+  expect(await view.markReadAsync(target, latest.id)).toBe(false);
   expect(seen).toEqual([]);
   delayed.resolve(history);
   await tick();
-  view.markRead(target, latest.id);
+  expect(await view.markReadAsync(target, latest.id)).toBe(true);
   unfocus();
-  view.markRead(target, latest.id);
+  expect(await view.markReadAsync(target, latest.id)).toBe(false);
   expect(seen).toEqual([latest.create_at]);
   const root = history[0];
   expect(workspace.snapshot().threads.some(item => item.post.id === root.id)).toBe(true);

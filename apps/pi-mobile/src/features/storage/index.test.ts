@@ -76,6 +76,16 @@ test('bounded timelines separate roots and replies, retain thread context and br
   expect(ids(store.messages(channel, 5))).toEqual(['root', 'first', 'second', 'third']);
 });
 
+test('new messages do not evict a reader even if a burst is larger than the window', () => {
+  const store = open();
+  store.merge(Array.from({ length: 120 }, (_, i) => post(String(i), { create_at: i + 1 })));
+  expect(ids(store.messages(channel, 2))).toEqual(['118', '119']);
+  const held = store.messages(channel, 2, '15');
+  expect(held[0].id).toBe('14');
+  expect(held.at(-1)?.id).toBe('119');
+  expect(ids(store.messages(channel, 2, 'absent'))).toEqual(['118', '119']);
+});
+
 test('sparse saved roots do not skip the gap before a full page', () => {
   const store = open();
   const item = (n: number) => post(String(n), { create_at: n, update_at: n });

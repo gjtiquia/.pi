@@ -17,9 +17,26 @@ Use a disposable emulator with no real accounts. Only the draft check should res
   A force-stop here would bypass the close path. Expo SQLite 55's default statement sweep caused a crash in `exsqlite3_finalize`.
   Check `adb logcat -b crash` and the [storage option](../src/features/storage/index.ts).
 
+## Scrolling regressions
+
+`bun run test:scroll` runs the smoke test above first, then drives [Scroll Lab](../tests/android-scroll.ts).
+Start with only the offline demo or a fresh install. Like the smoke test, this resets the demo.
+Use a portrait emulator with the software keyboard enabled.
+
+- Check the bottom of the final tall row, including reactions, on first load and after growing and shrinking it.
+- Grow a draft, drag the timeline with the keyboard up and verify that the same text moves without losing focus.
+- Leave while reading history and reopen at latest. Open a long thread and return to the same position in its parent.
+- While reading, change the newest row's height and add a new post. The reader stays anchored and only the new post counts.
+- Fling through automatically loaded history, jump to Latest, receive another post and open a distant search result.
+
+For the reasoning behind the checks see [timeline scrolling](references/timeline-scrolling.md).
+
 ## Manual device checks
 
 - Open a thread in Release. Confirm code scrolls horizontally, and enlarge the font in Settings before trying again.
+- With a real account, reopen a partly cached conversation while the server is slow.
+  Drag while an update is in flight. Check that arriving edits don't interrupt the gesture.
+  Try a link to a reply, a saved message, the unread divider, and Back after opening an image.
 - On your first real login skip setup. Return through Settings. Grant and deny notifications, then change battery optimization.
   Check that Android's actual state is reflected, including after returning from the system UI.
 - Lock the device. From a second account send a new post, a mention and a reply in the test channel.

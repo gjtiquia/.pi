@@ -1,6 +1,7 @@
 import type { Account, Post, Thread } from '../../model';
 import { HttpError, type SocketUpdate, type Transport } from '../../transport';
 import { createDemoSeed, demoDirectChannel, demoTeam, demoUser, demoUsers } from './fixtures';
+import { createScrollLabPost, createScrollLabSeed, scrollLabChannelId, scrollLabEditedBody, scrollLabMetadata } from './scroll-lab';
 
 export const demoAccount: Account = { id: 'demo', url: 'https://demo.invalid', user: { ...demoUser }, demo: true };
 
@@ -8,12 +9,15 @@ const STATE_KEY = 'demo-workspace-v1';
 const PAGE_SIZE = 50;
 const ATTACHMENTS_UNAVAILABLE = 'Attachments are not available in the demo workspace.';
 
-type DemoState = ReturnType<typeof createDemoSeed> & { push?: Record<string, string> };
+type DemoState = ReturnType<typeof createDemoSeed> & { push?: Record<string, string>; scrollLabIncoming?: number };
 type Persistence = { read<T>(key: string, fallback: T): T; put<T>(key: string, value: T): void };
 
 export function createDemoTransport(persist?: Persistence): Transport {
-  const seed = createDemoSeed();
-  let state: DemoState = snapshot(persist?.read(STATE_KEY, seed) ?? seed);
+  const seed = withScrollLab(createDemoSeed());
+  const stored = persist?.read(STATE_KEY, seed) ?? seed;
+  const migrated = withScrollLab(stored);
+  if (migrated !== stored) persist?.put(STATE_KEY, snapshot(migrated));
+  let state = snapshot(migrated);
   let closed = false;
   let subscription: { update: (event: SocketUpdate) => void; ready: boolean } | undefined;
 
@@ -106,6 +110,9 @@ export function createDemoTransport(persist?: Persistence): Transport {
       }
       const posts = rootsFor(state, channel.id);
       return { ...channel, last_post_at: posts[0]?.create_at ?? 0, total_msg_count: posts.length };
+    },
+    async postAsync(postId) {
+      return snapshot(requirePost(postId));
     },
     async postsAsync(channelId, options = {}) {
       requireChannel(channelId);
@@ -251,8 +258,37 @@ export function createDemoTransport(persist?: Persistence): Transport {
       const isMine = (item: typeof reaction) => item.user_id === reaction.user_id && item.emoji_name === emoji;
       if (reactions.some(isMine) === !remove) return;
 
-      const next = remove ? reactions.filter(item => !isMine(item)) : [...reactions, reaction];
-      updatePost(post, { metadata: { ...post.metadata, reactions: next } }, { type: 'reaction', reaction, removed: remove });
+      const nextReactions = remove ? reactions.filter(item => !isMine(item)) : [...reactions, reaction];
+      const metadata = { ...post.metadata, reactions: nextReactions };
+      const event: SocketUpdate = { type: 'reaction', reaction, removed: remove };
+      if (post.channel_id !== scrollLabChannelId || (emoji !== 'eyes' && emoji !== 'rocket')) {
+        updatePost(post, { metadata }, event);
+        return;
+      }
+
+      const clock = state.clock + 1;
+      const posts = state.posts.map(item => item.id === postId ? { ...post, metadata, update_at: clock } : item);
+      const next = { ...state, posts, clock };
+      if (emoji === 'eyes') {
+        const number = (state.scrollLabIncoming ?? 0) + 1;
+        const incoming = createScrollLabPost(`${scrollLabChannelId}-incoming-${number}`, `Incoming ${number}`, clock);
+        posts.push(incoming);
+        commit({ ...next, scrollLabIncoming: number }, event, { type: 'post', post: incoming });
+        return;
+      }
+
+      const latest = rootsFor(next, scrollLabChannelId).at(0);
+      const events: SocketUpdate[] = [event];
+      if (latest) {
+        const message = scrollLabEditedBody(latest, remove);
+        if (message !== latest.message) {
+          const edited = { ...latest, message, edit_at: clock, update_at: clock };
+          next.posts = posts.map(item => item.id === edited.id ? edited : item);
+          // The tapped row gets a reaction event; only the changed body gets a post event.
+          events.push({ type: 'post', post: edited });
+        }
+      }
+      commit(next, ...events);
     },
     async createAsync(input) {
       if (input.file_ids.length) throw new HttpError(400, ATTACHMENTS_UNAVAILABLE);
@@ -268,6 +304,7 @@ export function createDemoTransport(persist?: Persistence): Transport {
       const sequence = state.sequence + 1;
       const clock = state.clock + 1;
       const post: Post = { ...input, file_ids: [], id: `demo-post-${sequence}`, user_id: demoUser.id, create_at: clock, update_at: clock };
+      if (post.channel_id === scrollLabChannelId) post.metadata = scrollLabMetadata(post.id);
       const next = { ...state, posts: [...state.posts, post], clock, sequence };
       const events: SocketUpdate[] = [{ type: 'post', post }];
       if (root) {
@@ -286,6 +323,19 @@ export function createDemoTransport(persist?: Persistence): Transport {
     async uploadAsync() { throw new HttpError(400, ATTACHMENTS_UNAVAILABLE); },
     download() { throw new HttpError(400, ATTACHMENTS_UNAVAILABLE); },
     async logoutAsync() { close(); },
+  };
+}
+
+function withScrollLab(state: DemoState): DemoState {
+  if (state.channels.some(channel => channel.id === scrollLabChannelId)) return state;
+
+  const { channel, posts, lastPostAt } = createScrollLabSeed(demoTeam.id);
+  return {
+    ...state,
+    channels: [...state.channels, channel],
+    posts: [...state.posts, ...posts],
+    clock: Math.max(state.clock, lastPostAt),
+    channelReadAt: { ...state.channelReadAt, [channel.id]: lastPostAt },
   };
 }
 

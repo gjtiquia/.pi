@@ -4,7 +4,8 @@ An Android client for everyday Mattermost conversations. Use the web or official
 
 Install `dist/pi-mobile.apk` on an ARM64 Android device. No Metro server or Expo Go needed.
 Choose **Explore the offline demo** for a workspace that never connects to a server.
-Try Release for a thread, table and code sample, or QA History for paging.
+Try Release for a thread, table and code sample, or Scroll Lab for a long conversation.
+In Scroll Lab, toggle 👀 to simulate a new post or 🚀 to expand or shrink the latest post.
 
 ## Connect
 
@@ -17,6 +18,13 @@ Try Release for a thread, table and code sample, or QA History for paging.
    These preferences change on Mattermost. Choose All messages for a channel where you want every new post.
 5. Use a message's `…` to reply in a thread, quote, react, edit, copy, pin, save or mark unread.
    Choose an attachment to preview, download privately or share. Sharing into the app creates a draft, not a sent post.
+
+## Reading a conversation
+
+Opening a channel or thread from Home starts at the bottom. Search results, pins and in-app permalinks target a specific post.
+While reading history, you can keep typing and scroll without closing the keyboard. Android Back dismisses the keyboard first.
+Older pages load as you approach them. New posts show a count on Latest instead of taking you away from what you're reading.
+Tap Latest to follow again. Returning from a thread keeps the channel where you left it.
 
 ## What works offline
 
@@ -71,6 +79,9 @@ adb devices
 export ANDROID_SERIAL=emulator-5554
 adb install --no-incremental -r dist/pi-mobile.apk
 bun run test:android
+
+# Run the same reset and smoke checks followed by the scrolling regressions
+bun run test:scroll
 ```
 
 For remaining checks see [verification](docs/verification.md).

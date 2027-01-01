@@ -1,23 +1,24 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useFocusEffect } from '@react-navigation/native';
-import { FlashList, type FlashListRef, type ListRenderItemInfo } from '@shopify/flash-list';
+import { useIsFocused } from '@react-navigation/native';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import {
+  ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent,
+  type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
+} from 'react-native';
 import { conversationKey, type Message, type Post, type Target } from '../../model';
 import { useWorkspace } from '../../ui';
 import { MessageRow, type MessageEvents } from './message';
+import { historyWindow, newMessages, readingOffset, type Reading } from './position';
+import { useMessageJump } from './use-message-jump';
 
 const PAGE = 100;
-const FOCUS_HISTORY_PAGES = 5;
-const UNREAD_HISTORY_PAGES = 8;
-const LATEST_DISTANCE = 72;
-const listPosition = { startRenderingFromBottom: true, autoscrollToBottomThreshold: 0.08, animateAutoScrollToBottom: false };
-// Retain expanded history for returning visits without storing message data outside the workspace.
-const recentLimits = new Map<string, number>();
+const MAX_LOOKUP_PAGES = 8;
+const BOTTOM_SLOP = 2;
+const preserveReader = { minIndexForVisible: 0 };
 
-export type TimelineHandle = { latest(): void; focusPost(id: string): boolean; markUnread(post: Post): void };
-
+export type TimelineHandle = { latest(): void; focusPost(id: string): void; markUnread(post: Post): void };
 type UnreadBoundary = { after: number } | { from: string } | { replies: number };
+type Lookup = { id?: string; pages: number };
 
 export function Timeline({ ref, target, events, onNotice }: {
   ref: Ref<TimelineHandle>; target: Target; events: MessageEvents; onNotice: (note: string) => void;
@@ -27,247 +28,220 @@ export function Timeline({ ref, target, events, onNotice }: {
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const { channelId, rootId, focusId } = target;
-  const key = `${account.id}:${conversationKey(target)}`;
   const storeTarget = useMemo(() => ({ channelId, rootId }), [channelId, rootId]);
-  const list = useRef<FlashListRef<Message>>(null);
-  const [limit, setLimit] = useState(() => recentLimits.get(key) ?? PAGE);
-  const [ready, setReady] = useState(false);
+  const screenFocused = useIsFocused();
+  const caughtUp = workspace.caughtUp === conversationKey(target);
+  const list = useRef<FlatList<Message>>(null);
+  const [limit, setLimit] = useState(PAGE);
   const [older, setOlder] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const loading = useRef(false);
-  const mounted = useRef(true);
-  const [focusHandled, setFocusHandled] = useState<string>();
-  const focusAttempts = useRef({ id: focusId, pages: 0 });
-  const [highlight, setHighlight] = useState<string>();
-  const [restored, setRestored] = useState(false);
-  const initialScroll = useRef(workspace.getScroll(storeTarget));
-  const scroll = useRef(initialScroll.current);
-  const atLatest = useRef(!initialScroll.current && !focusId);
-  const [showLatest, setShowLatest] = useState(!atLatest.current);
-  const [holdUnread, setHoldUnread] = useState(!!focusId);
+  const [lookup, setLookup] = useState<Lookup>();
+  const [holdRead, setHoldRead] = useState(!!focusId);
   const lastRead = useRef<string | undefined>(undefined);
-  const [screenFocused, setScreenFocused] = useState(false);
-  const [listingUnread, setListingUnread] = useState(false);
-  const unreadPages = useRef(0);
+  const [away, setAway] = useState<string>();
+  const [laidOut, setLaidOut] = useState(false);
+  const geometry = useRef<Reading>({ offset: 0, viewport: 0, latestHeight: 0 });
+  const dragging = useRef(false);
   const room = rooms.find(room => room.id === channelId);
   const threadUnread = rootId ? threads.find(thread => thread.post.id === rootId)?.unread_replies ?? 0 : 0;
   const [unread, setUnread] = useState<UnreadBoundary | undefined>(() => rootId
     ? threadUnread > 0 ? { replies: threadUnread } : undefined
     : room?.unread ? { after: room.lastRead } : undefined);
 
-  // Some workspace providers recreate method identities on every revision.
-  const rows = useMemo(() => workspaceRef.current.messages(storeTarget, limit + 1),
-    [storeTarget, limit, workspace.revision]);
-  const root = rootId ? rows.find(row => row.id === rootId) : undefined;
-  const canWiden = rows.length > limit;
-  const visibleRows = useMemo(() => {
-    if (!canWiden) return rows;
-    const slice = rows.slice(-limit);
-    return root && slice[0]?.id !== root.id ? [root, ...slice] : slice;
-  }, [canWiden, rows, root, limit]);
-  const latest = visibleRows.at(-1);
-  const first = visibleRows.find(row => !row.delivery && row.id !== rootId);
+  // Keep a reader's oldest rows in the window while new messages are being inserted below.
+  const { data, hasOlder } = useMemo(() => historyWindow(
+    workspaceRef.current.messages(storeTarget, limit + 1, away), limit, rootId, away,
+  ), [storeTarget, limit, rootId, away, workspace.revision]);
+  const latest = data[0];
+  const first = data.findLast(row => !row.delivery && row.id !== rootId);
+
+  const { highlight, jump, onScrollToIndexFailed, onViewableItemsChanged } = useMessageJump(list, data, onNotice);
+  const newCount = newMessages(data, away, account.user.id);
   const unreadId = useMemo(() => {
     if (!unread) return undefined;
     if ('from' in unread) return unread.from;
-    if ('after' in unread) return visibleRows.find(row => !row.delivery && row.create_at > unread.after)?.id;
-    const replies = visibleRows.filter(row => !row.delivery && row.root_id === rootId);
-    return replies[Math.max(0, replies.length - unread.replies)]?.id;
-  }, [unread, visibleRows, rootId]);
-
+    if ('after' in unread) return data.findLast(row => !row.delivery && row.user_id !== account.user.id && row.create_at > unread.after)?.id;
+    return data.filter(row => !row.delivery && row.root_id === rootId)[unread.replies - 1]?.id;
+  }, [unread, data, rootId, account.user.id]);
   useEffect(() => {
-    // Keep the divider on the same reply even after later replies arrive.
-    if (unread && 'replies' in unread && unreadId && visibleRows.length > unread.replies) {
-      setUnread({ from: unreadId });
-    }
-  }, [unread, unreadId, visibleRows.length]);
+    if (caughtUp && unread && 'replies' in unread && unreadId) setUnread({ from: unreadId });
+  }, [caughtUp, unread, unreadId]);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-
-  useFocusEffect(useCallback(() => {
-    setScreenFocused(true);
-    return () => {
-      setScreenFocused(false);
-      workspaceRef.current.setScroll(storeTarget, scroll.current);
-    };
-  }, [storeTarget]));
-
-  useEffect(() => {
-    recentLimits.delete(key);
-    recentLimits.set(key, limit);
-    if (recentLimits.size > 40) {
-      const oldest = recentLimits.keys().next().value;
-      if (oldest !== undefined) recentLimits.delete(oldest);
-    }
-  }, [key, limit]);
-
-  const loadOlder = useCallback(async () => {
-    if (loading.current) return;
-    if (canWiden) {
+  const canLoadOlder = hasOlder || (!rootId && !!first && older !== 'done');
+  const cannotFetch = !hasOlder && status !== 'online' && status !== 'demo';
+  const loadOlderAsync = useCallback(async () => {
+    if (loading.current || !canLoadOlder || cannotFetch) return;
+    if (hasOlder) {
       setLimit(count => count + PAGE);
       return;
     }
-    if (rootId || !first || older === 'done') return;
+    if (!first) return;
     loading.current = true;
     setOlder('loading');
     try {
       const hasMore = await workspaceRef.current.olderAsync(storeTarget, first.id);
-      if (mounted.current) {
-        setLimit(count => count + PAGE);
-        setOlder(hasMore ? 'idle' : 'done');
-      }
+      setLimit(count => count + PAGE);
+      setOlder(hasMore ? 'idle' : 'done');
     } catch {
-      if (mounted.current) setOlder('error');
+      setOlder('error');
     } finally {
       loading.current = false;
     }
-  }, [canWiden, first, older, rootId, storeTarget]);
+  }, [canLoadOlder, cannotFetch, hasOlder, first, storeTarget]);
+
+  // Only explicit links, Unread and pins may change the initial position. Back keeps this
+  // mounted list in place, while a new screen from Home always starts at native offset zero.
+  useEffect(() => {
+    if (!focusId) return;
+    setHoldRead(true);
+    setLookup({ id: focusId, pages: 0 });
+  }, [focusId]);
 
   useEffect(() => {
-    if (!ready || restored || focusId || !visibleRows.length) return;
-    const saved = initialScroll.current;
-    if (saved) list.current?.scrollToOffset({ offset: Math.max(0, saved - 1), animated: false });
-    setRestored(true);
-  }, [ready, restored, focusId, visibleRows.length]);
-
-  const scrollTo = useCallback((id: string, position: number) => {
-    const index = visibleRows.findIndex(row => row.id === id);
-    if (!list.current || index < 0) return false;
-    void list.current.scrollToIndex({ index, viewPosition: position, animated: false }).catch(() => {
-      if (mounted.current) onNotice('Could not jump to that message. Try again.');
-    });
-    return true;
-  }, [onNotice, visibleRows]);
-
-  useEffect(() => {
-    if (focusAttempts.current.id !== focusId) focusAttempts.current = { id: focusId, pages: 0 };
-    if (!screenFocused || !focusId || focusHandled === focusId || !ready) return;
-    if (scrollTo(focusId, 0.25)) {
-      setHighlight(focusId);
-      setFocusHandled(focusId);
-      setHoldUnread(true);
-      setRestored(true);
+    if (!lookup || !laidOut || !screenFocused || older === 'loading') return;
+    if (!lookup.id && unread && 'replies' in unread && !caughtUp && !cannotFetch) return;
+    const id = lookup.id ?? unreadId;
+    const beforeCache = !lookup.id && unread && 'after' in unread && first && first.create_at > unread.after;
+    const found = id && data.some(row => row.id === id);
+    if (found && (!beforeCache || !canLoadOlder || cannotFetch || lookup.pages >= MAX_LOOKUP_PAGES)) {
+      setLookup(undefined);
+      setAway(latest?.id);
+      jump(id);
       return;
     }
-    if (loading.current || older === 'error') return;
-    if ((older === 'done' || focusAttempts.current.pages >= FOCUS_HISTORY_PAGES) && !canWiden) {
-      onNotice('Message not found in recent history. Load older messages to keep looking.');
-      setFocusHandled(focusId);
-      setRestored(true);
+    // During a cold notification launch the directory can arrive well after the screen mounts.
+    if (!hasOlder && !caughtUp && older !== 'error' && status !== 'expired') {
+      if (status === 'offline') onNotice('Waiting for a connection to find this message.');
       return;
     }
-    if (canWiden || (!rootId && first && (status === 'online' || status === 'demo'))) {
-      // Allow the focus-aware watch to populate linked posts before paging backwards.
-      const timer = setTimeout(() => {
-        focusAttempts.current.pages++;
-        void loadOlder();
-      }, canWiden ? 0 : 500);
-      return () => clearTimeout(timer);
-    }
-  }, [canWiden, first, focusHandled, focusId, loadOlder, older, onNotice, ready, rootId, screenFocused, scrollTo, status]);
-
-  useEffect(() => {
-    if (!screenFocused || !focusId || focusHandled === focusId) return;
-    const timer = setTimeout(() => onNotice('Linked message is not loaded yet. It may be unavailable.'), 7000);
-    return () => clearTimeout(timer);
-  }, [focusHandled, focusId, onNotice, screenFocused]);
-
-  useEffect(() => {
-    if (!highlight) return;
-    const timer = setTimeout(() => setHighlight(undefined), 4000);
-    return () => clearTimeout(timer);
-  }, [highlight]);
-
-  useEffect(() => {
-    if (!listingUnread) return;
-    if (loading.current) return;
-    const canPage = canWiden || (!rootId && first && older === 'idle' && (status === 'online' || status === 'demo'));
-    const beforeCache = unread && 'after' in unread && first && first.create_at > unread.after;
-    const beforeThreadWindow = unread && 'replies' in unread && canWiden && unread.replies >= visibleRows.length - 1;
-    if (unreadPages.current < UNREAD_HISTORY_PAGES && canPage && (beforeCache || beforeThreadWindow || !unreadId)) {
-      unreadPages.current++;
-      void loadOlder();
+    if (canLoadOlder && !cannotFetch && older !== 'error' && lookup.pages < MAX_LOOKUP_PAGES) {
+      setLookup({ ...lookup, pages: lookup.pages + 1 });
+      void loadOlderAsync();
       return;
     }
-    if (!unreadId || !scrollTo(unreadId, 0.15)) onNotice('The unread message is not in loaded history.');
-    setListingUnread(false);
-  }, [canWiden, first, listingUnread, loadOlder, older, onNotice, rootId, scrollTo, status, unread, unreadId, visibleRows.length]);
+    onNotice('Message not found in loaded history. Load older messages or reconnect.');
+    setLookup(undefined);
+  }, [lookup, laidOut, screenFocused, older, unreadId, unread, first, data, latest?.id, canLoadOlder, cannotFetch,
+    hasOlder, caughtUp, status, jump, loadOlderAsync, onNotice]);
 
   useEffect(() => {
-    if (!screenFocused || !restored || showLatest || holdUnread || !latest || latest.id === lastRead.current) return;
-    if (status !== 'online' && status !== 'demo') return;
-    if (latest.delivery || workspace.caughtUp !== conversationKey(target)) return;
+    if (!screenFocused || !laidOut || !caughtUp || away || holdRead || !latest || latest.delivery || latest.id === lastRead.current) return;
+    let current = true;
     const timer = setTimeout(() => {
-      if (!atLatest.current) return;
-      workspaceRef.current.markRead(target, latest.id);
-      lastRead.current = latest.id;
+      if (dragging.current || geometry.current.offset > BOTTOM_SLOP) return;
+      void workspaceRef.current.markReadAsync(target, latest.id).then(confirmed => {
+        if (current && confirmed) lastRead.current = latest.id;
+      });
     }, 300);
-    return () => clearTimeout(timer);
-  }, [holdUnread, latest, restored, screenFocused, showLatest, status, target, workspace.caughtUp]);
+    return () => { current = false; clearTimeout(timer); };
+  }, [holdRead, latest?.id, latest?.delivery, laidOut, screenFocused, away, target, caughtUp]);
 
   const jumpToLatest = useCallback(() => {
-    setListingUnread(false);
+    setLookup(undefined);
+    jump(undefined);
     setUnread(undefined);
-    if (focusId) setFocusHandled(focusId);
-    setRestored(true);
-    setHoldUnread(false);
-    atLatest.current = true;
-    scroll.current = 0;
-    setShowLatest(false);
-    list.current?.scrollToEnd({ animated: true });
-  }, [focusId]);
+    setHoldRead(false);
+    setAway(undefined);
+    geometry.current.offset = 0;
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [jump]);
 
   useImperativeHandle(ref, () => ({
     latest: jumpToLatest,
     focusPost(id) {
-      if (!scrollTo(id, 0.25)) return false;
-      setHighlight(id);
-      setHoldUnread(true);
-      return true;
+      setHoldRead(true);
+      setLookup({ id, pages: 0 });
     },
     markUnread(post) {
-      setHoldUnread(true);
+      setHoldRead(true);
       lastRead.current = undefined;
       setUnread({ from: post.id });
       workspaceRef.current.markUnread(post);
     },
-  }), [jumpToLatest, scrollTo]);
+  }), [jumpToLatest]);
 
-  const recordScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    const centered = contentSize.height - layoutMeasurement.height - contentOffset.y <= LATEST_DISTANCE;
-    atLatest.current = centered;
-    scroll.current = centered ? 0 : Math.max(1, contentOffset.y + 1);
-    setShowLatest(!centered);
+  const recordScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const distance = event.nativeEvent.contentOffset.y;
+    geometry.current.offset = distance;
+    if (distance > BOTTOM_SLOP) {
+      if (!away) setAway(latest?.id);
+    } else if (!dragging.current && !holdRead) {
+      setAway(undefined);
+    }
+  };
+
+  function finishDrag(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    dragging.current = false;
+    if (event.nativeEvent.contentOffset.y <= BOTTOM_SLOP) {
+      setAway(undefined);
+      setHoldRead(false);
+    }
+  }
+
+  const adjust = useCallback((update: Partial<Reading>) => {
+    const previous = geometry.current;
+    const next = { ...previous, ...update };
+    if (previous.offset > BOTTOM_SLOP && !dragging.current) {
+      next.offset = readingOffset(previous, next.viewport, next.latestHeight);
+      if (Math.abs(next.offset - previous.offset) > 0.5) list.current?.scrollToOffset({ offset: next.offset, animated: false });
+    }
+    geometry.current = next;
   }, []);
+  const measuredId = useRef<string | undefined>(undefined);
+  const measureLatest = useCallback((event: LayoutChangeEvent) => {
+    const latestHeight = event.nativeEvent.layout.height;
+    if (measuredId.current !== latest?.id) {
+      measuredId.current = latest?.id;
+      geometry.current.latestHeight = latestHeight;
+    } else adjust({ latestHeight });
+  }, [adjust, latest?.id]);
 
   const renderItem = useCallback(({ item, index }: ListRenderItemInfo<Message>) => {
-    const previous = visibleRows[index - 1];
+    const previous = data[index + 1];
     const newDay = !previous || new Date(previous.create_at).toDateString() !== new Date(item.create_at).toDateString();
     const isUnread = item.id === unreadId;
     const grouped = previous && !newDay && !isUnread && previous.user_id === item.user_id && !previous.delivery
       && !item.delivery && previous.id !== rootId && item.create_at - previous.create_at < 5 * 60 * 1000;
-    return <MessageRow message={item} author={workspace.users[item.user_id]} ownId={account.user.id}
-      grouped={!!grouped} day={newDay} unread={isUnread} colors={colors} compact={prefs.compact}
-      focused={item.id === highlight} saved={workspace.saved.has(item.id)} inThread={!!rootId} events={events} />;
-  }, [account.user.id, colors, events, highlight, prefs.compact, rootId, unreadId, visibleRows, workspace.saved, workspace.users]);
-
-  const canLoadOlder = canWiden || (!rootId && !!first && older !== 'done');
-  const cannotFetch = !canWiden && status !== 'online' && status !== 'demo';
+    return <View onLayout={index === 0 ? measureLatest : undefined}>
+      <MessageRow message={item} author={workspace.users[item.user_id]} ownId={account.user.id}
+        grouped={!!grouped} day={newDay} unread={isUnread} colors={colors} compact={prefs.compact}
+        focused={item.id === highlight} saved={workspace.saved.has(item.id)} inThread={!!rootId} events={events} />
+    </View>;
+  }, [account.user.id, colors, events, highlight, prefs.compact, rootId, unreadId, data, measureLatest, workspace.saved, workspace.users]);
 
   return (
     <View style={{ flex: 1 }}>
-      <FlashList ref={list} data={visibleRows} keyExtractor={item => item.id} renderItem={renderItem}
-        extraData={workspace.saved} maintainVisibleContentPosition={listPosition}
-        onLoad={() => setReady(true)} onScroll={recordScroll} scrollEventThrottle={32}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+      <FlatList ref={list} inverted data={data} keyExtractor={item => item.id} renderItem={renderItem}
+        maintainVisibleContentPosition={away ? preserveReader : undefined}
+        onLayout={event => {
+          const viewport = event.nativeEvent.layout.height;
+          // A detached navigation screen may report a zero-height layout. Preserve its last real frame.
+          if (!viewport) return;
+          adjust({ viewport });
+          setLaidOut(true);
+        }}
+        onScroll={recordScroll} scrollEventThrottle={32}
+        onScrollBeginDrag={() => {
+          dragging.current = true;
+          setLookup(undefined);
+          jump(undefined);
+          setAway(current => current ?? latest?.id);
+        }}
+        onScrollEndDrag={finishDrag}
+        onMomentumScrollBegin={() => { dragging.current = true; }}
+        onMomentumScrollEnd={finishDrag}
+        onEndReached={() => {
+          if (away && screenFocused && !lookup && older === 'idle') void loadOlderAsync();
+        }}
+        onEndReachedThreshold={0.65}
+        onScrollToIndexFailed={onScrollToIndexFailed}
+        onViewableItemsChanged={onViewableItemsChanged}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
         contentContainerStyle={styles.list}
-        ListHeaderComponent={canLoadOlder ? <View style={styles.history}>
+        ListFooterComponent={canLoadOlder ? <View style={styles.history}>
           {older === 'loading' ? <ActivityIndicator color={colors.accent} accessibilityLabel="Loading older messages" /> :
             <Pressable accessibilityRole="button" disabled={cannotFetch} accessibilityState={{ disabled: cannotFetch }}
-              onPress={() => void loadOlder()} style={[styles.historyButton, { backgroundColor: colors.surface }]}>
+              onPress={() => void loadOlderAsync()} style={[styles.historyButton, { backgroundColor: colors.surface }]}>
               <Text style={{ color: cannotFetch ? colors.muted : colors.accent, fontSize: 13, fontWeight: '600' }}>
                 {cannotFetch ? 'Reconnect for older messages' : older === 'error' ? 'Retry loading history' : 'Load older messages'}
               </Text>
@@ -283,15 +257,12 @@ export function Timeline({ ref, target, events, onNotice }: {
             </>}
         </View>}
       />
-      {(unread && !listingUnread || showLatest || holdUnread) && <View pointerEvents="box-none" style={styles.jumps}>
-        {unread && !listingUnread && <Jump label="Unread" icon="mail-unread-outline" onPress={() => {
-          if (focusId) setFocusHandled(focusId);
-          setRestored(true);
-          setHoldUnread(true);
-          unreadPages.current = 0;
-          setListingUnread(true);
+      {(unread || away || holdRead) && <View pointerEvents="box-none" style={styles.jumps}>
+        {unread && !lookup && <Jump label="Unread" icon="mail-unread-outline" onPress={() => {
+          setHoldRead(true);
+          setLookup({ pages: 0 });
         }} />}
-        {(showLatest || holdUnread) && <Jump label="Latest" icon="arrow-down" onPress={jumpToLatest} />}
+        {(away || holdRead) && <Jump label={newCount ? `Latest · ${newCount} new` : 'Latest'} icon="arrow-down" onPress={jumpToLatest} />}
       </View>}
     </View>
   );
