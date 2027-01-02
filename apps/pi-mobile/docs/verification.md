@@ -51,6 +51,10 @@ Use a portrait emulator with the software keyboard enabled.
 - Check the bottom of the final tall row, including reactions, on first load and after growing and shrinking it.
 - Grow a draft, drag the timeline with the keyboard up and verify that the same text moves without losing focus.
 - Leave while reading history and reopen at latest. Open a long thread and return to the same position in its parent.
+- In the long thread, watch an earlier line during two 60-edit bursts, first with a sliver of the last reply visible,
+  then with that reply entirely offscreen. Check that Latest shows the final update both times.
+  The test [samples the rendered text](../tests/streaming-edits.ts) during each burst.
+  Checking only the final bounds misses a jump that snaps back on the next frame.
 - While reading, change the newest row's height and add a new post. The reader stays anchored and only the new post counts.
 - Fling through automatically loaded history, jump to Latest, receive another post and open a distant search result.
 - Verify a long post's heading and table cells in the collapsed preview and after expansion.

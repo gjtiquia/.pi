@@ -6,6 +6,7 @@ Install `dist/pi-mobile.apk` on an ARM64 Android device. No Metro server or Expo
 Choose **Explore the offline demo** for a workspace that never connects to a server.
 Try Release for a thread, table and code sample, or Scroll Lab for a long conversation.
 In Scroll Lab, toggle 👀 to simulate a new post or 🚀 to expand or shrink the latest post.
+Inside the thread on Entry 148, tap 🚀 on a reply to simulate 60 edits to the last reply.
 
 ## Connect
 
@@ -25,6 +26,7 @@ In Scroll Lab, toggle 👀 to simulate a new post or 🚀 to expand or shrink th
 Opening a channel or thread from Home starts at the bottom. Search results, pins and in-app permalinks target a specific post.
 While reading history, you can keep typing and scroll without closing the keyboard. Android Back dismisses the keyboard first.
 Older pages load as you approach them. New posts show a count on Latest instead of taking you away from what you're reading.
+Edits below your reading position are saved immediately but can wait to render until you scroll back to them.
 Tap Latest to follow again. Returning from a thread keeps the channel where you left it.
 
 Tap Expand message to read a long post inline. Edits keep it open. Collapse it from the top or bottom.

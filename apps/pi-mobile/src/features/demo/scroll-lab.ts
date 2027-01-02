@@ -6,6 +6,28 @@ const firstEntryAt = Date.UTC(2026, 4, 19, 9);
 const entryCount = 150;
 const threadEntry = 148;
 const replyCount = 64;
+export const activityThreadId = `${scrollLabChannelId}-entry-${threadEntry}`;
+export const activityReplyId = `${activityThreadId}-reply-${replyCount}`;
+
+// The same post grows, crosses the Markdown preview limit, then gets a final summary.
+export function streamActivity(edit: (message: string) => void, reset: boolean) {
+  let step = 0;
+  let text = '[thinking…]';
+  const timer = setInterval(() => {
+    step++;
+    text += step % 3 === 0
+      ? `\n[running bash]\n\`\`\`sh\nbun test src/feature-${step}/index.test.ts\n\`\`\``
+      : `\n[reading src/feature-${step}/index.ts]`;
+    if (step === 60) {
+      clearInterval(timer);
+      edit(reset ? 'Thread latest' : 'Activity complete: 60 edits');
+    } else {
+      edit(text);
+    }
+  }, 130);
+  return () => clearInterval(timer);
+}
+
 const reportEnd = '\n\nEnd of report';
 const reportGrowth = Array.from({ length: 12 }, (_, index) =>
   `\n\nUpdate paragraph ${index + 1}. The report has grown while keeping the same place in the timeline.`,

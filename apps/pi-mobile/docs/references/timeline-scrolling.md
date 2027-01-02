@@ -35,8 +35,12 @@
 
 - Keep pagination and following latest separate. Guard older-page requests by cursor, availability and in-flight state.
   Preserve stable row keys and order across page merges; count arrivals by new message IDs, not list length or content height.
-- While following, keep the latest edge visible through same-ID growth. While reading, preserve the reader’s position inside a growing row.
-  Correct only the geometry native anchoring missed; don’t apply total content-height deltas on top of native correction.
+- In an inverted timeline, anchoring the newest row while it grows is ineffective: its origin stays at zero.
+  Pi Mobile anchors from index 1 while reading history. The preceding message's origin moves in the same layout pass.
+  Correcting from JavaScript after layout can briefly show the wrong line, even if the final position is right.
+- Even a correct native adjustment can move rendered glyphs by a pixel as rows change size.
+  [Keep offscreen edits out of layout](../../src/features/conversation/use-reading-rows.ts) until the user scrolls back.
+  Keep the latest message live when following, and never defer insertions or keep removed posts on screen.
 - Treat drag and its fling as user-owned motion. Use
   [`onScrollBeginDrag`](https://github.com/facebook/react-native/blob/v0.83.10/packages/react-native/ReactAndroid/src/main/java/com/facebook/react/views/scroll/ReactScrollView.java#L618-L654)
   and direction of travel to tell when the reader leaves or returns to latest. Layout, the keyboard and jumps also move the offset;

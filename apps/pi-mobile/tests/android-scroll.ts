@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { checkStreamingEdits } from './streaming-edits';
 import {
   adb, app, assertAboveKeyboard, bounds, demo, find, keyboardTop, onlyDemoHome, screen, swipe, tap, waitFor, waitUntil,
 } from './android-device';
@@ -30,7 +31,8 @@ const parent = scrollToThread(reopened);
 tap(parent.nodes, parent.label);
 const thread = waitFor('Thread latest');
 assertLatest(thread, 'Thread latest', 'Thread reply');
-tap(thread, 'Go back');
+checkStreamingEdits(thread);
+tap(waitFor('Thread reply'), 'Go back');
 const returned = waitFor(composer);
 const restored = bounds(find(returned, parent.label), parent.label);
 assert(Math.abs(restored.top - parent.button.top) < (parent.button.bottom - parent.button.top) / 4,

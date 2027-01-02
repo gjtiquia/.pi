@@ -1,7 +1,10 @@
 import type { Account, Post, Thread } from '../../model';
 import { HttpError, type SocketUpdate, type Transport } from '../../transport';
 import { createDemoSeed, demoDirectChannel, demoTeam, demoUser, demoUsers } from './fixtures';
-import { createScrollLabPost, createScrollLabSeed, scrollLabChannelId, scrollLabEditedBody, scrollLabMetadata } from './scroll-lab';
+import {
+  activityReplyId, activityThreadId, createScrollLabPost, createScrollLabSeed, scrollLabChannelId,
+  scrollLabEditedBody, scrollLabMetadata, streamActivity,
+} from './scroll-lab';
 
 export const demoAccount: Account = { id: 'demo', url: 'https://demo.invalid', user: { ...demoUser }, demo: true };
 
@@ -19,9 +22,11 @@ export function createDemoTransport(persist?: Persistence): Transport {
   if (migrated !== stored) persist?.put(STATE_KEY, snapshot(migrated));
   let state = snapshot(migrated);
   let closed = false;
+  let stopActivity: (() => void) | undefined;
   let subscription: { update: (event: SocketUpdate) => void; ready: boolean } | undefined;
 
   function close() {
+    stopActivity?.();
     closed = true;
     subscription = undefined;
   }
@@ -274,6 +279,16 @@ export function createDemoTransport(persist?: Persistence): Transport {
         const incoming = createScrollLabPost(`${scrollLabChannelId}-incoming-${number}`, `Incoming ${number}`, clock);
         posts.push(incoming);
         commit({ ...next, scrollLabIncoming: number }, event, { type: 'post', post: incoming });
+        return;
+      }
+
+      if (post.root_id === activityThreadId) {
+        commit(next, event);
+        stopActivity?.();
+        stopActivity = streamActivity(message => {
+          const reply = state.posts.find(row => row.id === activityReplyId && !row.delete_at);
+          if (reply) updatePost(reply, { message, edit_at: state.clock + 1 });
+        }, remove);
         return;
       }
 

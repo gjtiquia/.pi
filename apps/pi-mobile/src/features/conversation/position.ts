@@ -18,13 +18,28 @@ export function newMessages(data: Message[], anchor: string | undefined, ownId: 
   return data.slice(0, index).filter(row => !row.delivery && row.user_id !== ownId).length;
 }
 
-export type Reading = { offset: number; viewport: number; latestHeight: number };
+export function readingRows(data: Message[], previous: Message[], edgeId?: string): Message[] {
+  if (!edgeId || previous === data) return data;
+  const edge = data.findIndex(row => row.id === edgeId);
+  if (edge <= 0) return data;
 
-// The native list already anchors rows when a *different* row changes height. Only compensate
-// within the newest row itself, or when the visible area changes around the reader.
-export function readingOffset(previous: Reading, viewport: number, latestHeight: number) {
-  const viewportDelta = previous.viewport ? previous.viewport - viewport : 0;
-  const insideLatest = previous.offset < previous.latestHeight;
-  const growth = insideLatest ? latestHeight - previous.latestHeight : 0;
-  return Math.max(0, previous.offset + growth + viewportDelta);
+  // A new post, deletion, delivery change or reaction isn't a streaming text edit.
+  const old = new Map(previous.map(row => [row.id, row]));
+  let rows = data;
+  for (let i = 0; i < edge; i++) {
+    const post = data[i];
+    const before = old.get(post.id);
+    if (!before || before.delivery || post.delivery || !post.edit_at || post.message === before.message) continue;
+    if (rows === data) rows = data.slice();
+    rows[i] = before;
+  }
+  return rows;
+}
+
+export type Reading = { offset: number; viewport: number };
+
+// Android anchors content changes. Only a viewport resize (keyboard or composer)
+// needs a separate correction to keep the top line in the same place.
+export function readingOffset(previous: Reading, viewport: number) {
+  return Math.max(0, previous.offset + (previous.viewport ? previous.viewport - viewport : 0));
 }

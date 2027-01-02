@@ -3,7 +3,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import {
   ActivityIndicator, FlatList, Keyboard, Pressable, StyleSheet, Text, View,
-  type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
+  type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken,
 } from 'react-native';
 import { conversationKey, type Message, type Post, type Target } from '../../model';
 import { useWorkspace } from '../../ui';
@@ -11,11 +11,20 @@ import { MessageRow, type MessageEvents } from './message';
 import type { ToggleMessage } from '../markdown';
 import { historyWindow, newMessages, readingOffset, type Reading } from './position';
 import { useMessageJump } from './use-message-jump';
+import { useReadingRows } from './use-reading-rows';
 
 const PAGE = 100;
 const MAX_LOOKUP_PAGES = 8;
 const BOTTOM_SLOP = 2;
-const preserveReader = { minIndexForVisible: 0 };
+// Inverted row 0 can grow on every Pi tool update. Anchor to the next row's
+// moving origin in the native layout pass, not row 0's fixed origin at zero.
+const preserveReader = { minIndexForVisible: 1 };
+// An edge sliver of a streaming post is not a reading target. Even native
+// compensation can jitter by a pixel when Markdown heights round differently.
+// Short posts also count as visible as soon as the whole row is on screen.
+const readingVisibility = { viewAreaCoveragePercentThreshold: 10 };
+// Retain a native anchor even in a conversation with only one oversized post.
+const historyEnd = <View collapsable={false} />;
 
 export type TimelineHandle = { latest(): void; focusPost(id: string): void; markUnread(post: Post): void };
 type UnreadBoundary = { after: number } | { from: string } | { replies: number };
@@ -42,7 +51,7 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
   const lastRead = useRef<string | undefined>(undefined);
   const [away, setAway] = useState<string>();
   const [laidOut, setLaidOut] = useState(false);
-  const geometry = useRef<Reading>({ offset: 0, viewport: 0, latestHeight: 0 });
+  const geometry = useRef<Reading>({ offset: 0, viewport: 0 });
   const dragging = useRef(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const heights = useRef(new Map<string, number>());
@@ -61,6 +70,11 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
   const first = data.findLast(row => !row.delivery && row.id !== rootId);
 
   const { highlight, jump, onScrollToIndexFailed, onViewableItemsChanged } = useMessageJump(list, data, onNotice);
+  const { rows, observe } = useReadingRows(data, !!away);
+  const viewChanged = useCallback((event: { viewableItems: ViewToken<Message>[] }) => {
+    observe(event.viewableItems);
+    onViewableItemsChanged(event);
+  }, [observe, onViewableItemsChanged]);
   const newCount = newMessages(data, away, account.user.id);
   const unreadId = useMemo(() => {
     if (!unread) return undefined;
@@ -186,11 +200,11 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
     }
   }
 
-  const adjust = useCallback((update: Partial<Reading>) => {
+  const resizeViewport = useCallback((viewport: number) => {
     const previous = geometry.current;
-    const next = { ...previous, ...update };
+    const next = { ...previous, viewport };
     if (previous.offset > BOTTOM_SLOP && !dragging.current) {
-      next.offset = readingOffset(previous, next.viewport, next.latestHeight);
+      next.offset = readingOffset(previous, next.viewport);
       if (Math.abs(next.offset - previous.offset) > 0.5) list.current?.scrollToOffset({ offset: next.offset, animated: false });
     }
     geometry.current = next;
@@ -207,7 +221,6 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
     });
   }, []);
 
-  const measuredId = useRef<string | undefined>(undefined);
   const measureRow = useCallback((id: string, height: number) => {
     heights.current.set(id, height);
     const pending = resize.current;
@@ -218,13 +231,8 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
       const offset = Math.max(0, pending.offset + (pending.anchor === 'start' ? height - pending.height : 0));
       geometry.current.offset = offset;
       list.current?.scrollToOffset({ offset, animated: false });
-      if (id === latest?.id) geometry.current.latestHeight = height;
-    } else if (id === latest?.id) {
-      if (measuredId.current === id) adjust({ latestHeight: height });
-      else geometry.current.latestHeight = height;
-      measuredId.current = id;
     }
-  }, [adjust, latest?.id]);
+  }, []);
 
   const rowEvents = useMemo<MessageEvents>(() => ({
     ...events,
@@ -253,13 +261,15 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
 
   return (
     <View style={{ flex: 1 }}>
-      <FlatList ref={list} inverted data={data} keyExtractor={item => item.id} renderItem={renderItem}
+      {/* Keep index 1 mounted as an anchor even inside a tall newest post. FlatList still virtualizes the window. */}
+      <FlatList ref={list} inverted data={rows} keyExtractor={item => item.id} renderItem={renderItem}
+        removeClippedSubviews={false}
         maintainVisibleContentPosition={away ? preserveReader : undefined}
         onLayout={event => {
           const viewport = event.nativeEvent.layout.height;
           // A detached navigation screen may report a zero-height layout. Preserve its last real frame.
           if (!viewport) return;
-          adjust({ viewport });
+          resizeViewport(viewport);
           setLaidOut(true);
         }}
         onScroll={recordScroll} scrollEventThrottle={32}
@@ -278,7 +288,8 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
         }}
         onEndReachedThreshold={0.65}
         onScrollToIndexFailed={onScrollToIndexFailed}
-        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={readingVisibility}
+        onViewableItemsChanged={viewChanged}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
         contentContainerStyle={styles.list}
         ListFooterComponent={canLoadOlder ? <View style={styles.history}>
@@ -289,7 +300,7 @@ export function Timeline({ ref, target, events, selectedId, onNotice }: {
                 {cannotFetch ? 'Reconnect for older messages' : older === 'error' ? 'Retry loading history' : 'Load older messages'}
               </Text>
             </Pressable>}
-        </View> : null}
+        </View> : historyEnd}
         ListEmptyComponent={<View style={styles.empty}>
           {status === 'connecting' ? <ActivityIndicator color={colors.accent} accessibilityLabel="Syncing conversation" /> :
             <>
