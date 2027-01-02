@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ActivityTracker, formatCommandActivity, formatRemoteRunActivity, formatSubagentActivity, renderActivityStatus } from "./status-tracker.js";
+import { ActivityTracker, formatCommandActivity, formatModelFailure, formatRemoteRunActivity, formatSubagentActivity, renderActivityStatus } from "./status-tracker.js";
+
+test("model failures show the provider reason without stack traces or extra activity lines", () => {
+	for (const reason of ["fetch failed: write EPIPE", "fetch failed: other side closed (UND_ERR_SOCKET)", "fetch failed: write ECONNRESET"]) {
+		assert.equal(formatModelFailure(`  ${reason}\r\n  at client.ts:42`), `failed: ${reason}`);
+	}
+	assert.equal(formatModelFailure(), "failed");
+	assert.equal(formatModelFailure("  \n "), "failed");
+	assert.equal(formatModelFailure("😀".repeat(301)), `failed: ${"😀".repeat(299)}…`);
+});
+
+test("model failure activity avoids credentials and accidental Mattermost mentions", () => {
+	assert.equal(formatModelFailure("401 Authorization: Bearer private"), "failed: 401 Authorization: [redacted]");
+	assert.equal(formatModelFailure("Incorrect API key provided: sk-secret"), "failed: Incorrect API key provided: [redacted]");
+	assert.equal(formatModelFailure("Error @channel https://host/?token=private"), "failed: Error ＠channel [URL]");
+	assert.equal(formatModelFailure("Invalid Bearer private"), "failed: Invalid Bearer [redacted]");
+});
 
 test("remote run activity shows shell-like commands and observable phases on one line", () => {
 	const args = { args: ["bun", "run", "test:e2e"] };

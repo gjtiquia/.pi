@@ -6,6 +6,7 @@ import { createCommandDispatcher, type CommandDefinition, type CommandHost } fro
 import {
 	ActivityTracker,
 	formatCommandActivity,
+	formatModelFailure,
 	formatRemoteRunActivity,
 	formatSubagentActivity,
 	renderActivityStatus,
@@ -15,6 +16,7 @@ import { ActivityPostBuffer } from "./shared/activity/post-buffer.js";
 import { reviewCommand, runTuiReview } from "./review-command.js";
 import { registerReviewTools } from "./review-tools.js";
 import { registerCall } from "./call.js";
+import { RetryActivity } from "./retry-activity.js";
 import { closeCurrentTmuxWindow, launchOneShotTmuxWindow, launchRemoteTmuxWindow } from "./tmux-windows.js";
 import { loadMattermostEnv, readMattermostConfig } from "../../mattermost/config.js";
 
@@ -165,6 +167,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 	let activityRun: ActivityRun | undefined;
 	let compacting = false;
 	const activityTracker = new ActivityTracker();
+	const retries = new RetryActivity();
 	const activityRuns = new Set<ActivityRun>();
 
 	function setStatus(ctx: ExtensionContext): void {
@@ -408,6 +411,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function resetActivity(): void {
+		retries.reset();
 		for (const run of activityRuns) run.active = false;
 		activityRuns.clear();
 		activityRun = undefined;
@@ -457,19 +461,22 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		return run.updates;
 	}
 
-	function startActivity(ctx: ExtensionContext): void {
+	function startActivity(ctx: ExtensionContext, label = "thinking…", previous?: Pick<ActivityRun, "postId" | "buffer">): void {
 		if (!enabled || !config) return;
 		if (!activityRun) {
-			activityRun = { active: true, buffer: new ActivityPostBuffer(), updates: Promise.resolve() };
+			activityRun = {
+				active: true, postId: previous?.postId, updates: Promise.resolve(),
+				buffer: previous?.postId ? previous.buffer : new ActivityPostBuffer(),
+			};
 			activityRuns.add(activityRun);
 		}
-		void updateActivity("thinking…", ctx);
+		void updateActivity(label, ctx);
 	}
 
 	async function completeActivity(
 		run: ActivityRun,
 		ctx: ExtensionContext,
-		outcome: "completed" | "failed" = "completed",
+		outcome: "completed" | ReturnType<typeof formatModelFailure> = "completed",
 	): Promise<void> {
 		if (activityRun === run) activityRun = undefined;
 		await updateActivity(outcome, ctx, run);
@@ -996,6 +1003,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		context = ctx;
 		activityTracker.reset();
+		retries.reset();
 		enabled = false;
 		rootPostId = undefined;
 		rootPostPromise = undefined;
@@ -1056,13 +1064,16 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 		}
 	});
 
-	pi.on("agent_start", () => {
+	pi.on("agent_start", (_event, ctx) => {
 		activityTracker.start();
 		assistantActivationId = enabled ? activationId : undefined;
+		const retry = retries.start(ctx);
+		if (retry) startActivity(ctx, retry.label, retry.post);
 	});
 
 	pi.on("message_start", async (event, ctx) => {
 		if (event.message.role !== "user") return;
+		retries.reset();
 		activityTracker.progress("thinking");
 		const text = messageText(event.message);
 		if (enabled && title === undefined && titleSource === undefined && !titleAttempted && text) {
@@ -1142,10 +1153,19 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 			.join("\n")
 			.trim();
 		const failed = event.message.stopReason === "error";
+		if (failed && enabled && assistantActivationId === activationId) {
+			// Don't patch a post preceding a separately mirrored partial answer.
+			retries.failed(event.message, text ? undefined : activityRun);
+		} else {
+			retries.reset();
+		}
 		if (!text && !failed) return;
 
 		const completedActivity = activityRun;
-		if (completedActivity) await completeActivity(completedActivity, ctx, failed ? "failed" : "completed");
+		if (completedActivity) {
+			const outcome = failed ? formatModelFailure(event.message.errorMessage) : "completed";
+			await completeActivity(completedActivity, ctx, outcome);
+		}
 		await mirrorAssistantResponse(ctx, text, assistantActivationId);
 	});
 
@@ -1159,6 +1179,7 @@ export default function remoteModeExtension(pi: ExtensionAPI): void {
 
 	pi.on("agent_settled", async (_event, ctx) => {
 		activityTracker.settle();
+		retries.reset();
 		const settledActivity = activityRun;
 		assistantActivationId = undefined;
 		if (settledActivity) await completeActivity(settledActivity, ctx);

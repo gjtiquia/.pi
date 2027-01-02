@@ -147,6 +147,20 @@ export function markdownCodeBlock(text: string, language = ""): string {
 	return `${fence}${language}\n${text}\n${fence}`;
 }
 
+export function formatModelFailure(errorMessage?: string): "failed" | `failed: ${string}` {
+	// Provider errors can include request headers, signed URLs and stack traces.
+	const detail = errorMessage?.trim().split(/[\r\n]/, 1)[0]
+		.replace(/https?:\/\/\S+/gi, "[URL]")
+		.replace(/\b(authorization|cookie|api[-_ ]?key|(?:access_|refresh_)?token|password|secret)["']?\s*[:=].*/i, "$1: [redacted]")
+		.replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 [redacted]")
+		.replace(/\bsk-[\w-]+/g, "[redacted]")
+		.replaceAll("@", "＠")
+		.replace(/\s+/g, " ");
+	if (!detail) return "failed";
+	const chars = Array.from(detail);
+	return `failed: ${chars.length > 300 ? chars.slice(0, 299).join("") + "…" : detail}`;
+}
+
 export function formatCommandActivity(
 	toolName: "bash" | "powershell",
 	command: string | undefined,
