@@ -49,10 +49,10 @@ export const MessageRow = memo(function MessageRow({ message, author, ownId, col
         <Text accessibilityRole="header" style={[styles.date, { color: colors.muted }]}>{dayLabel(message.create_at)}</Text>
         <View style={[styles.rule, { backgroundColor: colors.line }]} />
       </View>}
-      {unread && <View style={[styles.divider, { marginTop: 3 }]}>
-        <View style={[styles.rule, { backgroundColor: colors.accent }]} />
-        <Text accessibilityRole="header" style={[styles.date, { color: colors.accent }]}>New messages</Text>
-        <View style={[styles.rule, { backgroundColor: colors.accent }]} />
+      {unread && <View style={styles.divider}>
+        <View style={[styles.unreadRule, { backgroundColor: colors.accent }]} />
+        <Text accessibilityRole="header" style={[styles.unreadLabel, { backgroundColor: colors.accent, color: colors.onAccent }]}>New messages</Text>
+        <View style={[styles.unreadRule, { backgroundColor: colors.accent }]} />
       </View>}
       <View style={[styles.row, { paddingVertical: grouped ? 2 : compact ? 5 : 9 }, focused && { backgroundColor: colors.tint }]}>
         <View style={styles.gutter}>
@@ -112,6 +112,8 @@ const styles = StyleSheet.create({
   divider: { flexDirection: 'row', alignItems: 'center', gap: 9, marginHorizontal: 12, marginVertical: 8 },
   date: { fontSize: 11, fontWeight: '700' },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },
+  unreadRule: { flex: 1, height: 1.5 },
+  unreadLabel: { fontSize: 12, fontWeight: '700', paddingVertical: 3, paddingHorizontal: 10, borderRadius: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-start', paddingLeft: 12, paddingRight: 6, gap: 8 },
   gutter: { width: 30, paddingTop: 2 },
   avatar: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },

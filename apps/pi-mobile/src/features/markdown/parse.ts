@@ -27,6 +27,26 @@ export function parseMessage(text: string, expanded = false): MarkdownNode[] | n
   return fits(tokens, 0) ? nestTokens(tokens) : null;
 }
 
+// Preserve block boundaries in previews. Never run the parser on the entire history just to draw a list row.
+export function messagePreview(text: string) {
+  const start = text.replace(/^(?:[ \t]*\r?\n)+/, '');
+  const source = start.slice(0, pageEnd(start, 0, 500, 7)).trimEnd();
+  return { source, nodes: parseMessage(source) };
+}
+
+// Compact rows need a single readable label rather than interactive links or a horizontal table.
+export function messageSummary(text: string) {
+  const { source, nodes } = messagePreview(text);
+  function content({ token, children }: MarkdownNode): string {
+    if (token.type === 'softbreak' || token.type === 'hardbreak') return ' ';
+    if (!children.length) return token.content;
+    const separator = token.type === 'tr_open' ? ' · ' : token.type === 'inline' ? '' : ' ';
+    return children.map(content).join(separator);
+  }
+  const summary = nodes?.map(content).join(' ') || source;
+  return summary.replace(/\s+/g, ' ').trim();
+}
+
 export function safeWebLink(url: string | number | null): string | undefined {
   if (typeof url !== 'string' || /[\s\u0000-\u001f\u007f\\]/.test(url)) return undefined;
 

@@ -6,7 +6,7 @@ import type { Post, Room, Thread, User } from '../../model';
 import type { Workspace } from '../../ui';
 import { CountBadge, ListRow, Note, Panel, SearchField, SectionTitle, textSize } from './home-ui';
 import type { IconName } from './home-ui';
-import { existingDirectRoom, matchingRooms, matchingUsers, postPreview } from './navigation';
+import { existingDirectRoom, hasUnread, matchingRooms, matchingUsers, postPreview } from './navigation';
 
 type DiscoveryProps = { workspace: Workspace; close: () => void };
 
@@ -31,11 +31,11 @@ export function RoomRow({ workspace, room, open }: { workspace: Workspace; room:
 
   return (
     <ListRow appearance={workspace} title={room.title} icon={roomIcon(room)} label={label} onPress={open}
-      strong={room.mentions > 0 || (room.unread > 0 && !room.muted)} subdued={room.muted && room.mentions === 0}
+      unread={hasUnread(room)}
       trailing={<View style={styles.roomIndicators}>
         {room.muted && <Ionicons name="notifications-off-outline" size={15} color={workspace.colors.muted} accessible={false} />}
         {room.mentions > 0 ? <CountBadge appearance={workspace} count={room.mentions} mention /> :
-          room.unread > 0 && <View accessible={false} style={[styles.dot, { backgroundColor: room.muted ? workspace.colors.muted : workspace.colors.accent }]} />}
+          !room.muted && <CountBadge appearance={workspace} count={room.unread} />}
       </View>} />
   );
 }
@@ -65,12 +65,12 @@ export function PostRow({ workspace, post, roomTitle, open, thread }: {
   const replyDetail = thread ? `${thread.reply_count} ${thread.reply_count === 1 ? 'reply' : 'replies'}` : undefined;
   const unreadDetail = thread?.unread_replies ? `${thread.unread_replies} unread` : undefined;
   const mentionDetail = thread?.unread_mentions ? `${thread.unread_mentions} ${thread.unread_mentions === 1 ? 'mention' : 'mentions'}` : undefined;
-  const preview = postPreview(post);
+  const preview = useMemo(() => postPreview(post), [post]);
   const subtitle = [author, roomTitle ?? 'Conversation', time > 0 ? dateFormat.format(time) : undefined, replyDetail].filter(Boolean).join(' · ');
 
   return <ListRow appearance={workspace} title={preview} subtitle={subtitle} icon={thread ? 'chatbubbles-outline' : 'chatbox-outline'}
     label={[preview, subtitle, unreadDetail, mentionDetail].filter(Boolean).join(', ')}
-    strong={!!(thread?.unread_replies || thread?.unread_mentions)} onPress={open}
+    unread={thread && !!(thread.unread_replies || thread.unread_mentions)} onPress={open}
     trailing={thread && <CountBadge appearance={workspace} count={thread.unread_mentions || thread.unread_replies} mention={!!thread.unread_mentions} />} />;
 }
 
@@ -256,7 +256,6 @@ export function DirectMessagePanel({ workspace, close, openRoom }: DiscoveryProp
 
 const styles = StyleSheet.create({
   roomIndicators: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4, marginEnd: 5 },
   searchServer: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12,
     paddingVertical: 8, marginHorizontal: 14, borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
   spinner: { paddingVertical: 16 },

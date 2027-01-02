@@ -67,9 +67,16 @@ console.log('One tap expanded Markdown inline through a live edit. Both collapse
 function checkInlineMessage() {
   // Share a fixed fixture into the guarded demo instead of typing thousands of keys or bypassing the UI.
   const heading = 'Start of message';
+  function assertTable(nodes: string[]) {
+    assert(find(nodes, heading), 'Expected a formatted heading without literal Markdown markers.');
+    const first = bounds(find(nodes, 'Rendering'), 'first column');
+    const second = bounds(find(nodes, 'Passed'), 'second column');
+    assert(first.right <= second.left && first.top === second.top, 'Expected two cells on the same table row.');
+  }
   const body = Array.from({ length: 53 }, (_, i) =>
     `Paragraph ${i + 1}. This is a long message with **formatting** and a clear spot to keep reading.`);
-  const text = [`## ${heading}`, ...body, '**Final paragraph**'].join('\n\n');
+  const table = '| Check | Status |\n| --- | --- |\n| Rendering | **Passed** |';
+  const text = [`## ${heading}`, table, ...body, '**Final paragraph**'].join('\n\n');
   adb('shell', `am start -W -a android.intent.action.SEND -t text/plain -p ${app} --es android.intent.extra.TEXT '${text}'`);
   const share = waitFor('Add to a draft');
   assert(share.some(node => node.includes('@demo') && node.includes('https://demo.invalid')));
@@ -78,9 +85,11 @@ function checkInlineMessage() {
   assert(find(editor, composer)?.includes(heading), 'Shared content is missing from the demo draft.');
   tap(editor, 'Send message');
   const preview = waitFor('Expand message');
+  assertTable(preview);
   const start = bounds(find(preview, 'Expand message'), 'Expand message');
   tap(preview, 'Expand message');
   const expanded = waitFor('Collapse message');
+  assertTable(expanded);
   assert(!find(expanded, 'Next page') && !find(expanded, 'Previous page'));
   assert(find(expanded, heading) && find(expanded, 'Copy message'), 'Expansion jumped past the formatted heading.');
   tap(expanded, 'Collapse message');
@@ -90,7 +99,7 @@ function checkInlineMessage() {
 
   tap(collapsed, 'Expand message');
   // The previous post's rocket reaction edits the newest message without changing its ID.
-  const reading = waitFor(heading);
+  const reading = waitFor('Collapse message');
   const original = bounds(find(reading, heading), heading);
   tap(reading, 'rocket, 1 reaction');
   const edited = waitFor('rocket, 2 reactions');

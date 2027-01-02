@@ -3,9 +3,9 @@ import { memo, useMemo, type ReactNode } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { type light, type Screen, useWorkspace } from '../../ui';
 import { CodeBlock, CopyButton, MarkdownAction, monospace } from './code';
-import { pageEnd, parseMessage, plainTextBlocks, safeWebLink, type MarkdownNode } from './parse';
+import { messagePreview, parseMessage, plainTextBlocks, safeWebLink, type MarkdownNode } from './parse';
 
-type Appearance = { colors: typeof light; fontSize: number; compact: boolean; expanded: boolean };
+type Appearance = { colors: typeof light; fontSize: number; compact: boolean; expanded: boolean; preview?: boolean };
 export type ToggleMessage = (id: string, anchor: 'start' | 'end') => void;
 type Body = { text: string; id: string; expanded: boolean; toggle: ToggleMessage };
 
@@ -22,9 +22,10 @@ const MessageContent = memo(function MessageContent({ text, id, toggle, ...appea
 
   const textStyle = { color: colors.text, fontSize };
   if (!expanded) {
-    const preview = text.slice(0, pageEnd(text, 0, 500, 7)).trimEnd();
+    const preview = messagePreview(text);
     return <View style={styles.reader}>
-      <Text selectable textBreakStrategy="simple" style={textStyle}>{preview}…</Text>
+      {preview.nodes?.length ? <Blocks nodes={preview.nodes} appearance={{ ...appearance, preview: true }} /> :
+        <Text selectable textBreakStrategy="simple" style={textStyle}>{preview.source}…</Text>}
       <MarkdownAction colors={colors} expanded={false} onPress={() => toggle(id, 'start')}>Expand message</MarkdownAction>
     </View>;
   }
@@ -54,11 +55,11 @@ function Block({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
 
   switch (token.type) {
     case 'paragraph_open':
-      return <Text selectable style={textStyle}>{renderInline(children, colors)}</Text>;
+      return <Text selectable style={textStyle}>{renderInline(children, appearance)}</Text>;
     case 'heading_open': {
       const level = Number(token.tag.slice(1));
-      return <Text selectable accessibilityRole="header" style={[textStyle, { fontSize: fontSize + Math.max(2, 10 - level * 2), fontWeight: '700' }]}>
-        {renderInline(children, colors)}
+      return <Text selectable accessibilityRole="header" style={[textStyle, { fontSize: fontSize + Math.max(2, 11 - level * 2), fontWeight: '800' }]}>
+        {renderInline(children, appearance)}
       </Text>;
     }
     case 'blockquote_open':
@@ -78,6 +79,10 @@ function Block({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
     }
     case 'fence':
     case 'code_block': {
+      // A truncated fence isn't a full code sample. Don't offer to copy only its visible prefix.
+      if (appearance.preview) {
+        return <Text selectable style={[textStyle, { fontFamily: monospace, backgroundColor: colors.surface }]}>{token.content}</Text>;
+      }
       const language = /^[\w+#.-]{1,24}(?=\s|$)/.exec(token.info.trim())?.[0] ?? '';
       return <CodeBlock code={token.content} language={language} colors={colors}
         initiallyExpanded={appearance.expanded} fontSize={Math.max(11, fontSize - 1)} />;
@@ -91,19 +96,21 @@ function Block({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
   }
 }
 
-function renderInline(nodes: MarkdownNode[], colors: typeof light): ReactNode[] {
+function renderInline(nodes: MarkdownNode[], appearance: Appearance): ReactNode[] {
+  const { colors } = appearance;
   return nodes.map(({ token, children }, index) => {
     switch (token.type) {
-      case 'inline': return renderInline(children, colors);
-      case 'strong_open': return <Text key={index} style={styles.bold}>{renderInline(children, colors)}</Text>;
-      case 'em_open': return <Text key={index} style={styles.italic}>{renderInline(children, colors)}</Text>;
-      case 's_open': return <Text key={index} style={styles.strike}>{renderInline(children, colors)}</Text>;
+      case 'inline': return renderInline(children, appearance);
+      case 'strong_open': return <Text key={index} style={styles.bold}>{renderInline(children, appearance)}</Text>;
+      case 'em_open': return <Text key={index} style={styles.italic}>{renderInline(children, appearance)}</Text>;
+      case 's_open': return <Text key={index} style={styles.strike}>{renderInline(children, appearance)}</Text>;
       case 'code_inline': return <Text key={index} style={[styles.inlineCode, { backgroundColor: colors.surface }]}>{token.content}</Text>;
       case 'link_open': {
-        const url = safeWebLink(token.attrGet('href'));
-        if (!url) return renderInline(children, colors);
+        // A preview may end halfway through a URL. Only the complete message can launch it.
+        const url = appearance.preview ? undefined : safeWebLink(token.attrGet('href'));
+        if (!url) return renderInline(children, appearance);
 
-        return <MessageLink key={index} url={url}>{renderInline(children, colors)}</MessageLink>;
+        return <MessageLink key={index} url={url}>{renderInline(children, appearance)}</MessageLink>;
       }
       case 'image': return <Text key={index} style={{ color: colors.muted }}>{token.content ? `[Image: ${token.content}]` : '[Image]'}</Text>;
       case 'softbreak':
@@ -150,7 +157,7 @@ function Table({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
             }]}>
               <Text selectable accessibilityRole={heading ? 'header' : undefined} style={{
                 color: colors.text, fontSize, textAlign, fontWeight: heading ? '700' : '400',
-              }}>{renderInline(children, colors)}</Text>
+              }}>{renderInline(children, appearance)}</Text>
             </View>;
           })}
         </View>)}

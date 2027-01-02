@@ -8,7 +8,7 @@ import type { Screen, Workspace } from '../../ui';
 import { DirectMessagePanel, MessageSearchPanel, PostRow, QuickSwitchPanel, RoomRow } from './discovery';
 import { CountBadge, IconButton, Note, textSize } from './home-ui';
 import type { IconName } from './home-ui';
-import { postTarget, roomSections } from './navigation';
+import { hasUnread, postTarget, roomSections } from './navigation';
 import { ConnectionNotice, RoomOptions, WorkspaceHeader, WorkspacePanel } from './workspace';
 
 type Tab = 'Home' | 'Threads' | 'Saved';
@@ -41,7 +41,7 @@ function WorkspaceHome({ navigation, workspace }: { navigation: Screen<'Home'>['
 
   const threadMentions = threads.reduce((count, item) => count + (item.unread_mentions ?? 0), 0);
   const unreadThreads = threads.filter(item => item.unread_replies > 0).length;
-  const unreadRooms = rooms.filter(room => room.mentions > 0 || (room.unread > 0 && !room.muted)).length;
+  const unreadRooms = rooms.filter(hasUnread).length;
   const selectedRoom = panel?.type === 'room' ? rooms.find(room => room.id === panel.id) : undefined;
 
   async function refreshAsync() {
@@ -91,7 +91,7 @@ function WorkspaceHome({ navigation, workspace }: { navigation: Screen<'Home'>['
           {notice}
           <View style={[styles.commandCard, { borderColor: colors.line, backgroundColor: colors.surface }] }>
             <Pressable accessibilityRole="button" accessibilityLabel="Search messages" onPress={() => setPanel({ type: 'search' })}
-              style={[styles.searchButton, { backgroundColor: colors.tint }]} android_ripple={{ color: colors.bg }}>
+              style={[styles.searchButton, { backgroundColor: colors.tint }]} android_ripple={{ foreground: true, color: colors.accent + '25' }}>
               <Ionicons name="search-outline" size={23} color={colors.accent} accessible={false} />
               <View style={styles.searchText}>
                 <Text style={{ color: colors.text, fontSize: textSize(workspace, 16), fontWeight: '800' }}>Search messages</Text>
@@ -152,7 +152,7 @@ function WorkspaceHome({ navigation, workspace }: { navigation: Screen<'Home'>['
 function Shortcut({ workspace, icon, title, press }: { workspace: Workspace; icon: IconName; title: string; press: () => void }) {
   const { colors } = workspace;
   return (
-    <Pressable accessibilityRole="button" onPress={press} android_ripple={{ color: colors.tint }}
+    <Pressable accessibilityRole="button" onPress={press} android_ripple={{ foreground: true, color: colors.accent + '25' }}
       style={[styles.shortcut, { backgroundColor: colors.raised, borderColor: colors.line }]}>
       <Ionicons name={icon} color={colors.accent} size={18} accessible={false} />
       <Text style={{ flexShrink: 1, color: colors.text, fontSize: textSize(workspace, 13), fontWeight: '700' }}>{title}</Text>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Post, Room } from '../../model';
-import { existingDirectRoom, matchingRooms, matchingUsers, postPreview, postTarget, roomSections } from './navigation';
+import { existingDirectRoom, hasUnread, matchingRooms, matchingUsers, postPreview, postTarget, roomSections } from './navigation';
 
 function room(title: string, type: Room['type'], extra: Partial<Room> = {}): Room {
   return { id: title, team_id: 'team', title, name: title.toLowerCase(), display_name: title, type,
@@ -19,6 +19,14 @@ describe('workspace navigation', () => {
     expect(roomSections(rooms).map(section => [section.title, section.data.map(item => item.title)])).toEqual([
       ['Favorites', ['Ada']], ['Channels', ['Public']], ['Private channels', ['Private']], ['Direct messages', ['Design', 'Mark']],
     ]);
+  });
+
+  test('read and muted conversations stay quiet unless there is a mention', () => {
+    expect(hasUnread(room('General', 'O'))).toBe(false);
+    expect(hasUnread(room('Releases', 'P', { unread: 3 }))).toBe(true);
+    expect(hasUnread(room('Direct', 'D', { unread: 1 }))).toBe(true);
+    expect(hasUnread(room('Muted', 'O', { unread: 3, muted: true }))).toBe(false);
+    expect(hasUnread(room('Mention', 'O', { mentions: 1, muted: true }))).toBe(true);
   });
 
   test('quick switch matches channel handles and prioritizes mentions over muted unread activity', () => {
@@ -52,6 +60,11 @@ describe('message destinations', () => {
     expect(postTarget(post)).toEqual({ channelId: 'channel', focusId: 'message', rootId: undefined });
     expect(postTarget({ ...post, root_id: 'parent' })).toEqual({ channelId: 'channel', focusId: 'message', rootId: 'parent' });
     expect(postTarget(post, true)).toEqual({ channelId: 'channel', rootId: 'message' });
+  });
+
+  test('compact message rows show headings, link text and table values without Markdown delimiters', () => {
+    const message = '## [Build](https://example.com)\n\n| App | Status |\n|---|---|\n| Pi | **Passed** |';
+    expect(postPreview({ ...post, message })).toBe('Build App · Status Pi · Passed');
   });
 
   test('attachment-only posts have a meaningful preview', () => {

@@ -1,3 +1,4 @@
+import { messageSummary } from '../markdown/parse';
 import { displayName } from '../../model';
 import type { Account, Post, Room, Target, User } from '../../model';
 
@@ -21,6 +22,10 @@ export function roomSections(rooms: Room[]): RoomSection[] {
     section.data.sort((a, b) => a.title.localeCompare(b.title));
   }
   return [favorites, channels, privateRooms, direct].filter(section => section.data.length > 0);
+}
+
+export function hasUnread(room: Room) {
+  return room.mentions > 0 || (room.unread > 0 && !room.muted);
 }
 
 export function matchingRooms(rooms: Room[], query: string): Room[] {
@@ -63,5 +68,5 @@ export function accountHost(account: Account) {
 }
 
 export function postPreview(post: Post) {
-  return post.message.replace(/\s+/g, ' ').trim() || (post.file_ids?.length || post.metadata?.files?.length ? 'Attachment' : 'Message');
+  return messageSummary(post.message) || (post.file_ids?.length || post.metadata?.files?.length ? 'Attachment' : 'Message');
 }

@@ -28,12 +28,17 @@ Use a portrait emulator with the software keyboard enabled.
 - Leave while reading history and reopen at latest. Open a long thread and return to the same position in its parent.
 - While reading, change the newest row's height and add a new post. The reader stays anchored and only the new post counts.
 - Fling through automatically loaded history, jump to Latest, receive another post and open a distant search result.
-- Expand a long Markdown post, edit it through a demo reaction and scroll to its last paragraph without paging.
+- Verify a long post's heading and table cells in the collapsed preview and after expansion.
+  Edit it through a demo reaction and scroll to its last paragraph without paging.
   Check that toggling at the start or end preserves that edge.
 
 For the reasoning behind the checks see [timeline scrolling](references/timeline-scrolling.md).
 
 ## Manual device checks
+
+- Switch between light and dark themes while Home is visible. Unread conversations should have a tinted row and a count.
+  Open one, go back and check that the tint clears. Mentions keep their separate @ badge.
+  Compare Threads, Saved and pins with the open post: compact labels show text, not raw Markdown syntax.
 
 - Open a thread in Release. Confirm code scrolls horizontally, and enlarge the font in Settings before trying again.
 - With a real account, reopen a partly cached conversation while the server is slow.

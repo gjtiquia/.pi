@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { highlightCode } from './highlight';
-import { pageEnd, parseMessage, plainTextBlocks, safeWebLink, type MarkdownNode } from './parse';
+import { messagePreview, messageSummary, pageEnd, parseMessage, plainTextBlocks, safeWebLink, type MarkdownNode } from './parse';
 
 function flatten(nodes: MarkdownNode[]): MarkdownNode[] {
   return nodes.flatMap((node) => [node, ...flatten(node.children)]);
@@ -34,6 +34,22 @@ describe('message Markdown', () => {
     expect(parseMessage('**x** '.repeat(250))).toBeNull();
     expect(parseMessage(`${'> '.repeat(30)}deep quote`)).toBeNull();
     expect(parseMessage('ordinary message')).not.toBeNull();
+  });
+
+  test('the collapsed start of a large message still renders a heading and a table', () => {
+    const body = ['### Results', '', '| Check | Status |', '| :--- | ---: |', '| Tests | **Passed** |',
+      '', ...Array(120).fill('Long appendix')].join('\r\n');
+    expect(parseMessage(body)).toBeNull();
+    const { nodes, source } = messagePreview(body);
+    expect(nodes?.map(node => node.token.type)).toEqual(['heading_open', 'table_open', 'paragraph_open']);
+    expect(flatten(nodes!).map(node => node.token.type)).toContain('strong_open');
+    expect(source.length).toBeLessThan(body.length);
+    expect(messageSummary('\n'.repeat(12) + body)).toBe('Results Check · Status Tests · Passed Long appendix');
+  });
+
+  test('compact snippets keep code literal and avoid exposing link destinations', () => {
+    expect(messageSummary('```md\n## Example\n```')).toBe('## Example');
+    expect(messageSummary('**Hello** [world](https://example.com)')).toBe('Hello world');
   });
 
   test('expanding preserves a single Markdown document across the old cutoffs', () => {

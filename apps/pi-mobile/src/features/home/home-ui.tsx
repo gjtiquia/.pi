@@ -49,25 +49,26 @@ export function Note({ appearance, children, error = false }: {
   );
 }
 
-export function ListRow({ appearance, title, subtitle, icon, trailing, selected, strong, subdued, label, onPress, disabled }: {
+export function ListRow({ appearance, title, subtitle, icon, trailing, selected, unread, label, onPress, disabled }: {
   appearance: Appearance; title: string; subtitle?: string; icon?: IconName; trailing?: ReactNode;
-  selected?: boolean; strong?: boolean; subdued?: boolean; label?: string; onPress: () => void; disabled?: boolean;
+  selected?: boolean; unread?: boolean; label?: string; onPress: () => void; disabled?: boolean;
 }) {
   const { colors, prefs } = appearance;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }}
-      disabled={disabled} onPress={onPress} android_ripple={{ color: colors.tint }}
+      disabled={disabled} onPress={onPress} android_ripple={{ foreground: true, color: colors.accent + '25' }}
       style={[styles.row, {
-        backgroundColor: selected ? colors.tint : undefined,
+        backgroundColor: selected || unread ? colors.tint : undefined,
+        marginVertical: unread !== undefined ? 2 : 0,
         minHeight: prefs.compact ? 48 : 54,
         paddingVertical: prefs.compact ? 5 : 9,
       }]}>
-      {icon && <View style={[styles.rowIcon, { backgroundColor: selected ? colors.bg : colors.surface }]}>
-        <Ionicons name={icon} size={17} color={selected || strong ? colors.accent : colors.muted} accessible={false} />
+      {icon && <View style={[styles.rowIcon, { backgroundColor: unread ? colors.accent : selected ? colors.bg : colors.surface }]}>
+        <Ionicons name={icon} size={17} color={unread ? colors.onAccent : selected ? colors.accent : colors.muted} accessible={false} />
       </View>}
       <View style={styles.rowText}>
-        <Text numberOfLines={2} style={{ color: subdued || disabled ? colors.muted : colors.text,
-          fontSize: textSize(appearance, 15), fontWeight: strong || selected ? '700' : '500' }}>
+        <Text numberOfLines={2} style={{ color: unread === false || disabled ? colors.muted : colors.text,
+          fontSize: textSize(appearance, 15), fontWeight: unread ? '800' : selected ? '700' : '500' }}>
           {title}
         </Text>
         {!!subtitle && <Text numberOfLines={3} style={{ color: colors.muted, fontSize: textSize(appearance, 13) }}>{subtitle}</Text>}
@@ -83,8 +84,8 @@ export function CountBadge({ appearance, count, mention = false }: {
   const { colors } = appearance;
   if (count <= 0) return null;
   return (
-    <View accessible={false} style={[styles.count, { backgroundColor: mention ? colors.badge : colors.tint }]}>
-      <Text style={{ color: mention ? '#FFFFFF' : colors.accent, fontSize: textSize(appearance, 11), fontWeight: '800' }}>
+    <View accessible={false} style={[styles.count, { backgroundColor: mention ? colors.badge : colors.accent }]}>
+      <Text style={{ color: mention ? '#FFFFFF' : colors.onAccent, fontSize: textSize(appearance, 11), fontWeight: '800' }}>
         {mention ? '@' : ''}{count > 99 ? '99+' : count}
       </Text>
     </View>

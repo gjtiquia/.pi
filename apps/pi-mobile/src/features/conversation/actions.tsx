@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { displayName, type Message, type Post } from '../../model';
 import { useWorkspace } from '../../ui';
+import { messageSummary } from '../markdown/parse';
 import { Action, Sheet } from './controls';
 import { emoji, emojiLabel, quickReactions } from './text';
 
@@ -145,7 +146,7 @@ export function PinnedPosts({ channelId, onClose, onPost }: { channelId: string;
       : available.map(post => <Pressable accessibilityRole="button" key={post.id} onPress={() => { onClose(); onPost(post); }}
         style={({ pressed }) => [styles.pin, { borderBottomColor: colors.line, backgroundColor: pressed ? colors.surface : colors.raised }]}>
         <Text style={{ color: colors.text, fontWeight: '700' }}>{displayName(users[post.user_id])}</Text>
-        <Text style={{ color: colors.muted }} numberOfLines={3}>{post.message || 'Attachment'}</Text>
+        <Text style={{ color: colors.muted }} numberOfLines={3}>{messageSummary(post.message) || 'Attachment'}</Text>
       </Pressable>)}
     {!failed && available?.length === 0 && <Text style={[styles.feedback, { color: colors.muted }]}>No pinned messages yet.</Text>}
   </Sheet>;
