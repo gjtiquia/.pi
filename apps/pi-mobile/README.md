@@ -16,7 +16,8 @@ In Scroll Lab, toggle 👀 to simulate a new post or 🚀 to expand or shrink th
    Only the selected account syncs, sends queued posts and listens for alerts.
 4. Use a conversation's `…` for favorites, mute or mobile notification preferences.
    These preferences change on Mattermost. Choose All messages for a channel where you want every new post.
-5. Use a message's `…` to reply in a thread, quote, react, edit, copy, pin, save or mark unread.
+5. Hold a message or tap its `…` to open actions. The highlight shows which post you're acting on.
+   Choose Copy message text for the whole post, or Select text and hold a word to copy a smaller selection.
    Choose an attachment to preview, download privately or share. Sharing into the app creates a draft, not a sent post.
 
 ## Reading a conversation
@@ -107,6 +108,9 @@ adb devices
 export ANDROID_SERIAL=emulator-5554
 adb install --no-incremental -r dist/pi-mobile.apk
 bun run test:android
+
+# Hold gestures, row highlights and native text selection
+bun run test:actions
 
 # Run the same reset and smoke checks followed by the scrolling regressions
 bun run test:scroll

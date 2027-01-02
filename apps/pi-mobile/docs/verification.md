@@ -17,6 +17,18 @@ Use a disposable emulator with no real accounts. Only the draft check should res
   A force-stop here would bypass the close path. Expo SQLite 55's default statement sweep caused a crash in `exsqlite3_finalize`.
   Check `adb logcat -b crash` and the [storage option](../src/features/storage/index.ts).
 
+## Message actions
+
+Run `bun run test:actions` with the same disposable emulator on demo Home or sign-in.
+The check uses the two seeded General posts. It compares the margins of adjacent messages in a screenshot while the menu
+is open and after dismissal, including a hold with the keyboard up.
+It also checks the native Android selection toolbar and the separate actions button.
+Use `bun run test:android` first if the demo needs resetting.
+
+On a phone, check the long-press haptic with system touch feedback enabled.
+Try a short tap, then a slow drag over text. Neither should open the menu.
+Check that links, reactions and horizontal scrolling inside code blocks still work.
+
 ## Scrolling regressions
 
 `bun run test:scroll` runs the smoke test above first, then drives [Scroll Lab](../tests/android-scroll.ts).

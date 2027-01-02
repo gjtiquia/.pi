@@ -64,10 +64,30 @@ export function tap(nodes: string[], label: string) {
   adb('shell', 'input', 'tap', String(Math.round((left + right) / 2)), String(Math.round((top + bottom) / 2)));
 }
 
-export function adb(...args: string[]) {
+function adbBytes(...args: string[]) {
   const result = Bun.spawnSync(['adb', '-s', serial!, ...args], { timeout: 30_000 });
   if (!result.success) throw new Error(`adb ${args[0]} failed. Check adb devices.`);
-  return result.stdout.toString();
+  return result.stdout;
+}
+
+export function adb(...args: string[]) {
+  return adbBytes(...args).toString();
+}
+
+// Android's uncompressed screencap uses a width/height/format header, then an optional color space.
+export function captureScreen() {
+  const pixels = adbBytes('exec-out', 'screencap');
+  const width = pixels.readUInt32LE(0);
+  const height = pixels.readUInt32LE(4);
+  const header = pixels.length - 4 * width * height;
+  assert(pixels.readUInt32LE(8) === 1 && (header === 12 || header === 16), 'Expected an RGBA emulator screen.');
+  return {
+    width,
+    brightness(x: number, y: number) {
+      const start = header + 4 * (Math.floor(y) * width + Math.floor(x));
+      return (pixels[start] + pixels[start + 1] + pixels[start + 2]) / 3;
+    },
+  };
 }
 
 export function swipe(area: ReturnType<typeof bounds>, from: number, to: number, durationMs = 350) {

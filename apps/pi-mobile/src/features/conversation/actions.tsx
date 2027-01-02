@@ -7,13 +7,14 @@ import { messageSummary } from '../markdown/parse';
 import { Action, Sheet } from './controls';
 import { emoji, emojiLabel, quickReactions } from './text';
 
-export function MessageActions({ message, inThread, onClose, onThread, onEdit, onQuote, onUnread, onReaction, onNotice }: {
-  message: Message; inThread: boolean; onClose: () => void; onThread: () => void; onEdit: () => void;
+export function MessageActions({ message, anchorY, inThread, onClose, onThread, onEdit, onQuote, onUnread, onReaction, onNotice }: {
+  message: Message; anchorY: number; inThread: boolean; onClose: () => void; onThread: () => void; onEdit: () => void;
   onQuote: () => void; onUnread: () => void; onReaction: (name: string) => void; onNotice: (note: string) => void;
 }) {
   const workspace = useWorkspace();
   const { account, colors, status } = workspace;
   const [moreReactions, setMoreReactions] = useState(false);
+  const [selecting, setSelecting] = useState(false);
   const canChange = status === 'online' || status === 'demo';
   const delivery = message.delivery;
 
@@ -27,6 +28,22 @@ export function MessageActions({ message, inThread, onClose, onThread, onEdit, o
       try { await operation(); } catch { onNotice(`Could not ${label}. Try again.`); }
     })();
   }
+
+  // The row owns the hold gesture. Use one native selectable text view here so selection
+  // can span Markdown blocks and include the hidden part of a collapsed message.
+  if (selecting) {
+    return <Sheet title="Select text" onClose={onClose}>
+      <Text style={[styles.feedback, { color: colors.muted }]}>Touch and hold a word, then drag the handles.</Text>
+      <Text selectable style={[styles.source, { color: colors.text, fontSize: workspace.prefs.fontSize }]}>{message.message}</Text>
+    </Sheet>;
+  }
+  const textActions = !!message.message && <>
+    <Action icon="copy-outline" label="Copy message text" onPress={() => {
+      onClose();
+      void copyAsync(message.message, 'Text copied.', onNotice);
+    }} />
+    <Action icon="text-outline" label="Select text" onPress={() => setSelecting(true)} />
+  </>;
 
   if (delivery) {
     function retry() {
@@ -44,7 +61,7 @@ export function MessageActions({ message, inThread, onClose, onThread, onEdit, o
       }
     }
 
-    return <Sheet title="Message delivery" onClose={onClose}>
+    return <Sheet title="Message delivery" anchorY={anchorY} onClose={onClose}>
       {!!message.message && (delivery === 'failed' || delivery === 'queued') && <Action icon="create-outline" label="Edit pending message"
         onPress={() => { onClose(); onEdit(); }} />}
       {(delivery === 'failed' || delivery === 'uncertain') && <Action icon="refresh" label="Retry sending" onPress={retry} />}
@@ -56,16 +73,13 @@ export function MessageActions({ message, inThread, onClose, onThread, onEdit, o
             { text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => workspace.cancel(message.id) },
           ]);
         }} />}
-      <Action icon="copy-outline" label="Copy message text" onPress={() => {
-        onClose();
-        void copyAsync(message.message, 'Text copied.', onNotice);
-      }} />
+      {textActions}
     </Sheet>;
   }
 
   const isSaved = workspace.saved.has(message.id);
   return (
-    <Sheet title="Message actions" onClose={onClose}>
+    <Sheet title="Message actions" anchorY={anchorY} onClose={onClose}>
       <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.emojiTray}>
         {(moreReactions ? [...new Set([...quickReactions, ...Object.keys(emoji)])] : quickReactions).map(name => (
           <Pressable key={name} accessibilityRole="button" accessibilityLabel={`Toggle ${name} reaction`}
@@ -80,6 +94,7 @@ export function MessageActions({ message, inThread, onClose, onThread, onEdit, o
           style={[styles.emojiButton, { backgroundColor: colors.surface }]}><Text style={{ color: colors.accent, fontSize: 21 }}>+</Text></Pressable>}
       </ScrollView>
       {!inThread && <Action icon="chatbubble-ellipses-outline" label="Reply in thread" onPress={() => { onClose(); onThread(); }} />}
+      {textActions}
       <Action icon="arrow-undo-outline" label="Quote in composer" onPress={() => { onClose(); onQuote(); }} />
       <Action icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? 'Remove from saved' : 'Save message'}
         onPress={() => mutate(isSaved ? 'remove the saved message' : 'save the message', () => workspace.toggleSaveAsync(message))} />
@@ -90,10 +105,6 @@ export function MessageActions({ message, inThread, onClose, onThread, onEdit, o
         onClose();
         void copyAsync(workspace.permalink(message), 'Link copied.', onNotice);
       }} />
-      {!!message.message && <Action icon="copy-outline" label="Copy message text" onPress={() => {
-        onClose();
-        void copyAsync(message.message, 'Text copied.', onNotice);
-      }} />}
       {message.user_id === account.user.id && <>
         {!!message.message && <Action icon="create-outline" label="Edit message" onPress={() => {
           onClose();
@@ -164,6 +175,7 @@ async function copyAsync(text: string, success: string, onNotice: (note: string)
 const styles = StyleSheet.create({
   emojiTray: { gap: 6, paddingHorizontal: 14, paddingVertical: 10 },
   emojiButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 14 },
+  source: { paddingHorizontal: 17, paddingBottom: 20 },
   feedback: { paddingHorizontal: 17, paddingVertical: 14 },
   pin: { borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 17, paddingVertical: 12, gap: 4 },
 });

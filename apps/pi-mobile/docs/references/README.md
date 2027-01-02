@@ -6,6 +6,7 @@ and notifications driven by a direct WebSocket while listening. They are design 
 - [Sending and retries](sending-and-retries.md): What survives an app restart? When is a send safe to retry?
 - [Local reads and sync](local-reads-and-sync.md): What does the UI read? How do we recover from gaps and measure the result?
 - [Direct WebSocket notifications](direct-websocket-notifications.md): What can Android keep running, and what happens when it stops?
+- [Message actions](message-actions.md): How can a hold open actions without losing text selection or blocking scroll?
 - [Timeline scrolling](timeline-scrolling.md): When should the list follow latest, and when should it hold the reader’s place?
 
 Source links point to the inspected revisions where possible. Code observations describe those paths, not every upstream release.

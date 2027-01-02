@@ -25,7 +25,7 @@ const MessageContent = memo(function MessageContent({ text, id, toggle, ...appea
     const preview = messagePreview(text);
     return <View style={styles.reader}>
       {preview.nodes?.length ? <Blocks nodes={preview.nodes} appearance={{ ...appearance, preview: true }} /> :
-        <Text selectable textBreakStrategy="simple" style={textStyle}>{preview.source}…</Text>}
+        <Text textBreakStrategy="simple" style={textStyle}>{preview.source}…</Text>}
       <MarkdownAction colors={colors} expanded={false} onPress={() => toggle(id, 'start')}>Expand message</MarkdownAction>
     </View>;
   }
@@ -37,7 +37,7 @@ const MessageContent = memo(function MessageContent({ text, id, toggle, ...appea
     </View>
     {nodes ? <Blocks nodes={nodes} appearance={appearance} /> :
       <View>{plainTextBlocks(text).map((block, index) =>
-        <Text key={index} selectable textBreakStrategy="simple" style={textStyle}>{block}</Text>)}</View>}
+        <Text key={index} textBreakStrategy="simple" style={textStyle}>{block}</Text>)}</View>}
     <MarkdownAction colors={colors} expanded onPress={() => toggle(id, 'end')}>Collapse message</MarkdownAction>
   </View>;
 });
@@ -55,10 +55,10 @@ function Block({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
 
   switch (token.type) {
     case 'paragraph_open':
-      return <Text selectable style={textStyle}>{renderInline(children, appearance)}</Text>;
+      return <Text style={textStyle}>{renderInline(children, appearance)}</Text>;
     case 'heading_open': {
       const level = Number(token.tag.slice(1));
-      return <Text selectable accessibilityRole="header" style={[textStyle, { fontSize: fontSize + Math.max(2, 11 - level * 2), fontWeight: '800' }]}>
+      return <Text accessibilityRole="header" style={[textStyle, { fontSize: fontSize + Math.max(2, 11 - level * 2), fontWeight: '800' }]}>
         {renderInline(children, appearance)}
       </Text>;
     }
@@ -81,7 +81,7 @@ function Block({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
     case 'code_block': {
       // A truncated fence isn't a full code sample. Don't offer to copy only its visible prefix.
       if (appearance.preview) {
-        return <Text selectable style={[textStyle, { fontFamily: monospace, backgroundColor: colors.surface }]}>{token.content}</Text>;
+        return <Text style={[textStyle, { fontFamily: monospace, backgroundColor: colors.surface }]}>{token.content}</Text>;
       }
       const language = /^[\w+#.-]{1,24}(?=\s|$)/.exec(token.info.trim())?.[0] ?? '';
       return <CodeBlock code={token.content} language={language} colors={colors}
@@ -92,7 +92,7 @@ function Block({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
     case 'table_open':
       return <Table node={node} appearance={appearance} />;
     default:
-      return token.content ? <Text selectable style={textStyle}>{token.content}</Text> : null;
+      return token.content ? <Text style={textStyle}>{token.content}</Text> : null;
   }
 }
 
@@ -155,7 +155,7 @@ function Table({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
               width: Math.max(128, fontSize * 9), borderColor: colors.line,
               backgroundColor: heading || rowIndex % 2 === 0 ? colors.surface : colors.bg,
             }]}>
-              <Text selectable accessibilityRole={heading ? 'header' : undefined} style={{
+              <Text accessibilityRole={heading ? 'header' : undefined} style={{
                 color: colors.text, fontSize, textAlign, fontWeight: heading ? '700' : '400',
               }}>{renderInline(children, appearance)}</Text>
             </View>;

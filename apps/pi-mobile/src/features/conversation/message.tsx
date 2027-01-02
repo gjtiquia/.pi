@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { memo } from 'react';
+import { AndroidHaptics, performAndroidHapticsAsync } from 'expo-haptics';
+import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { displayName, type Delivery, type Message, type User } from '../../model';
 import type { Workspace } from '../../ui';
@@ -12,18 +13,20 @@ const deliveryLabel: Record<Delivery, string> = {
 };
 
 export type MessageEvents = {
-  actions(message: Message): void;
+  actions(message: Message, anchorY: number): void;
   thread(message: Message): void;
   reaction(message: Message, name: string): void;
   attachment(attachment: Attachment): void;
 };
 
 export const MessageRow = memo(function MessageRow({ message, author, ownId, colors, grouped, day, unread,
-  compact, focused, saved, inThread, events, expanded, toggle }: {
+  compact, focused, selected, saved, inThread, events, expanded, toggle }: {
   message: Message; author?: User; ownId: string; colors: Workspace['colors']; grouped: boolean;
-  day: boolean; unread: boolean; compact: boolean; focused: boolean; saved: boolean; inThread: boolean;
+  day: boolean; unread: boolean; compact: boolean; focused: boolean; selected: boolean; saved: boolean; inThread: boolean;
   events: MessageEvents; expanded: boolean; toggle: ToggleMessage;
 }) {
+  const [pressed, setPressed] = useState(false);
+  const padding = grouped ? (compact ? 4 : 7) : (compact ? 6 : 10);
   const name = displayName(author);
   const time = timeLabel(message.create_at);
   const files = messageAttachments(message);
@@ -54,7 +57,13 @@ export const MessageRow = memo(function MessageRow({ message, author, ownId, col
         <Text accessibilityRole="header" style={[styles.unreadLabel, { backgroundColor: colors.accent, color: colors.onAccent }]}>New messages</Text>
         <View style={[styles.unreadRule, { backgroundColor: colors.accent }]} />
       </View>}
-      <View style={[styles.row, { paddingVertical: grouped ? 2 : compact ? 5 : 9 }, focused && { backgroundColor: colors.tint }]}>
+      <Pressable accessible={false} focusable={false} importantForAccessibility="no" android_disableSound delayLongPress={350}
+        onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)}
+        onLongPress={event => {
+          void performAndroidHapticsAsync(AndroidHaptics.Long_Press).catch(() => { /* Haptics are optional. */ });
+          events.actions(message, event.nativeEvent.pageY);
+        }}
+        style={[styles.row, { paddingVertical: padding }, focused && { backgroundColor: colors.tint }]}>
         <View style={styles.gutter}>
           {!grouped && <View importantForAccessibility="no" style={[styles.avatar, { backgroundColor: colors.tint }]}>
             <Text accessible={false} allowFontScaling={false} style={{ color: colors.accent, fontSize: 11, fontWeight: '800' }}>{initials}</Text>
@@ -99,11 +108,13 @@ export const MessageRow = memo(function MessageRow({ message, author, ownId, col
           </Pressable>}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={`Actions for ${name}'s message at ${time}`}
-          onPress={() => events.actions(message)} hitSlop={{ top: 6, bottom: 7, left: 4, right: 4 }}
+          onPress={event => events.actions(message, event.nativeEvent.pageY)} hitSlop={{ top: 6, bottom: 7, left: 4, right: 4 }}
           style={({ pressed }) => [styles.more, pressed && { backgroundColor: colors.surface }]}>
           <Ionicons name="ellipsis-horizontal" size={17} color={colors.muted} />
         </Pressable>
-      </View>
+        {(pressed || selected) && <View pointerEvents="none" style={[StyleSheet.absoluteFill,
+          { backgroundColor: colors.text + (selected ? '28' : '1A') }]} />}
+      </Pressable>
     </View>
   );
 });

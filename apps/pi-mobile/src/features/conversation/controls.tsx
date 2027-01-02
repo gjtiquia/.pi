@@ -28,17 +28,25 @@ export function IconButton({ icon, label, onPress, disabled, filled }: {
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, children, anchorY }: {
+  title: string; onClose: () => void; children: ReactNode; anchorY?: number;
+}) {
   const { colors } = useWorkspace();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  // Place message actions on the side with more space. Moving the list would lose the reading position.
+  const above = anchorY !== undefined && anchorY > height / 2;
+  const maxHeight = anchorY === undefined ? height * 0.8
+    : Math.min(height * 0.8, (above ? anchorY : height - anchorY) - 40);
   return (
-    <Modal transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <View style={[styles.overlay, { paddingLeft: left, paddingRight: right }]}>
+    <Modal transparent animationType={anchorY === undefined ? 'slide' : 'fade'} statusBarTranslucent onRequestClose={onClose}>
+      <View style={[styles.overlay, { paddingLeft: left, paddingRight: right },
+        anchorY !== undefined && { backgroundColor: '#0005' }, above && { justifyContent: 'flex-start' }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
         <View accessibilityViewIsModal style={[styles.sheet, {
-          maxHeight: height * 0.8, paddingBottom: bottom + 8, backgroundColor: colors.raised,
-        }]}>
+          maxHeight,
+          paddingTop: above ? top : 0, paddingBottom: above ? 8 : bottom + 8, backgroundColor: colors.raised,
+        }, above && styles.topSheet]}>
           <View style={[styles.sheetHeading, { borderBottomColor: colors.line }]}>
             <Text accessibilityRole="header" style={[styles.sheetTitle, { color: colors.text }]} numberOfLines={1}>{title}</Text>
             <IconButton icon="close" label={`Close ${title.toLowerCase()}`} onPress={onClose} />
@@ -67,6 +75,7 @@ const styles = StyleSheet.create({
   iconButton: { width: 44, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   overlay: { flex: 1, backgroundColor: '#0008', justifyContent: 'flex-end' },
   sheet: { width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  topSheet: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
   sheetHeading: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 4,
     borderBottomWidth: StyleSheet.hairlineWidth },
   sheetTitle: { flex: 1, fontSize: 17, fontWeight: '700' },

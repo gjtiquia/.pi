@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useIsFocused } from '@react-navigation/native';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View,
+  ActivityIndicator, FlatList, Keyboard, Pressable, StyleSheet, Text, View,
   type ListRenderItemInfo, type NativeScrollEvent, type NativeSyntheticEvent,
 } from 'react-native';
 import { conversationKey, type Message, type Post, type Target } from '../../model';
@@ -22,8 +22,8 @@ type UnreadBoundary = { after: number } | { from: string } | { replies: number }
 type Lookup = { id?: string; pages: number };
 type Resize = { id: string; height: number; offset: number; anchor: 'start' | 'end' };
 
-export function Timeline({ ref, target, events, onNotice }: {
-  ref: Ref<TimelineHandle>; target: Target; events: MessageEvents; onNotice: (note: string) => void;
+export function Timeline({ ref, target, events, selectedId, onNotice }: {
+  ref: Ref<TimelineHandle>; target: Target; events: MessageEvents; selectedId?: string; onNotice: (note: string) => void;
 }) {
   const workspace = useWorkspace();
   const { account, colors, status, prefs, rooms, threads } = workspace;
@@ -226,6 +226,16 @@ export function Timeline({ ref, target, events, onNotice }: {
     }
   }, [adjust, latest?.id]);
 
+  const rowEvents = useMemo<MessageEvents>(() => ({
+    ...events,
+    actions(message, pageY) {
+      // Dismissing the keyboard grows the inverted viewport. History absorbs that growth
+      // until offset zero, after which the pressed row moves down with the composer.
+      const growth = Keyboard.metrics()?.height ?? 0;
+      events.actions(message, pageY + Math.max(0, growth - geometry.current.offset));
+    },
+  }), [events]);
+
   const renderItem = useCallback(({ item, index }: ListRenderItemInfo<Message>) => {
     const previous = data[index + 1];
     const newDay = !previous || new Date(previous.create_at).toDateString() !== new Date(item.create_at).toDateString();
@@ -234,12 +244,12 @@ export function Timeline({ ref, target, events, onNotice }: {
       && !item.delivery && previous.id !== rootId && item.create_at - previous.create_at < 5 * 60 * 1000;
     return <View onLayout={event => measureRow(item.id, event.nativeEvent.layout.height)}>
       <MessageRow message={item} author={workspace.users[item.user_id]} ownId={account.user.id}
-        expanded={expanded.has(item.id)} toggle={toggle}
+        selected={item.id === selectedId} expanded={expanded.has(item.id)} toggle={toggle}
         grouped={!!grouped} day={newDay} unread={isUnread} colors={colors} compact={prefs.compact}
-        focused={item.id === highlight} saved={workspace.saved.has(item.id)} inThread={!!rootId} events={events} />
+        focused={item.id === highlight} saved={workspace.saved.has(item.id)} inThread={!!rootId} events={rowEvents} />
     </View>;
-  }, [account.user.id, colors, events, highlight, prefs.compact, rootId, unreadId, data, measureRow, workspace.saved, workspace.users,
-    expanded, toggle]);
+  }, [account.user.id, colors, rowEvents, highlight, prefs.compact, rootId, unreadId, data, measureRow, workspace.saved, workspace.users,
+    expanded, toggle, selectedId]);
 
   return (
     <View style={{ flex: 1 }}>

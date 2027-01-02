@@ -29,7 +29,8 @@ function Conversation({ navigation, route }: Screen<'Conversation'>) {
   const composer = useRef<ComposerHandle>(null);
   const timeline = useRef<TimelineHandle>(null);
   const [pins, setPins] = useState(false);
-  const [actionPost, setActionPost] = useState<Message>();
+  const [action, setAction] = useState<{ message: Message; anchorY: number }>();
+  const actionPost = action?.message;
   const [attachment, setAttachment] = useState<Attachment>();
   const [notice, setNotice] = useState('');
 
@@ -58,7 +59,7 @@ function Conversation({ navigation, route }: Screen<'Conversation'>) {
   }, []);
 
   const events = useMemo<MessageEvents>(() => ({
-    actions(message) { Keyboard.dismiss(); setActionPost(message); },
+    actions(message, anchorY) { Keyboard.dismiss(); setAction({ message, anchorY }); },
     thread: openThread,
     reaction: react,
     attachment(file) { Keyboard.dismiss(); setAttachment(file); },
@@ -109,7 +110,7 @@ function Conversation({ navigation, route }: Screen<'Conversation'>) {
             <Text style={{ color: colors.accent, fontWeight: '700' }}>Sign in</Text>
           </Pressable>}
         </View>}
-        <Timeline ref={timeline} target={target} events={events} onNotice={setNotice} />
+        <Timeline ref={timeline} target={target} events={events} selectedId={actionPost?.id} onNotice={setNotice} />
         {!!notice && <View style={[styles.notice, { backgroundColor: colors.surface, borderColor: colors.line }]}>
           <Text accessibilityLiveRegion="polite" style={[styles.connectionLabel, { color: colors.text }]}>{notice}</Text>
           <IconButton icon="close" label="Dismiss notice" onPress={() => setNotice('')} />
@@ -118,7 +119,7 @@ function Conversation({ navigation, route }: Screen<'Conversation'>) {
       </KeyboardAvoidingView>
       {pins && <PinnedPosts channelId={channelId} onClose={() => setPins(false)} onPost={openPinned} />}
       {attachment && <AttachmentViewer file={attachment} onClose={() => setAttachment(undefined)} />}
-      {actionPost && <MessageActions message={actionPost} inThread={!!rootId} onClose={() => setActionPost(undefined)}
+      {actionPost && <MessageActions message={actionPost} anchorY={action.anchorY} inThread={!!rootId} onClose={() => setAction(undefined)}
         onThread={() => openThread(actionPost)} onReaction={name => react(actionPost, name)} onNotice={setNotice}
         onEdit={() => composer.current?.edit(actionPost)} onQuote={() => composer.current?.quote(actionPost)} onUnread={() => {
           timeline.current?.markUnread(actionPost);

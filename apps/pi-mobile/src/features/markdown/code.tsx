@@ -54,7 +54,7 @@ export function CodeBlock({ code, language, colors, fontSize, initiallyExpanded 
         <CopyButton text={code} colors={colors} noun="code" />
       </View>
       <ScrollView horizontal nestedScrollEnabled contentContainerStyle={{ paddingBottom: 5 }}>
-      <Text selectable textBreakStrategy="simple" style={{ color: colors.text, fontFamily: monospace, fontSize }}>
+      <Text textBreakStrategy="simple" style={{ color: colors.text, fontFamily: monospace, fontSize }}>
         {spans ? spans.map(({ text, tone }, index) => tone
           ? <Text key={index} style={{ color: palette[tone] }}>{text}</Text>
           : text) : code.slice(0, expanded ? code.length : end)}

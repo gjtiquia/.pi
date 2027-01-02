@@ -161,7 +161,8 @@ function scrollArea(nodes: string[]) {
 
 function assertLatest(nodes: string[], marker: string, input: string) {
   const list = scrollArea(nodes);
-  const text = bounds(find(nodes, marker), marker);
+  // A pressable row can repeat its text as a content description, but its bounds include the reaction chips.
+  const text = bounds(nodes.find(node => node.includes(`text="${marker}"`)), marker);
   const field = bounds(find(nodes, input), input);
   assert(list.top <= text.top && text.bottom <= list.bottom && list.bottom <= field.top && field.top - list.bottom < field.bottom - field.top,
     `${marker} must be inside the timeline immediately above ${input}.`);
