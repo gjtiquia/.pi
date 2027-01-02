@@ -1,6 +1,7 @@
 {
   "lastChangelogVersion": "1.12.0",
   "theme": "dark",
+  "shellCommandPrefix": "export MANPAGER=cat PAGER=cat",
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
