@@ -58,17 +58,34 @@ internal object Notifications {
     val uri = Uri.Builder().scheme("pimobile").authority("post")
       .appendPath(config.accountId).appendPath(post.channelId).appendPath(post.rootId).appendPath(post.id).build()
     val tap = openApp(context, uri) ?: return
-    val notification = NotificationCompat.Builder(context, MESSAGES)
-      .setSmallIcon(R.drawable.ic_pi_background)
-      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-      .setContentTitle(if (config.previews) post.title else "Pi Mobile")
-      .setContentText(if (config.previews) post.body else "New message")
+    val notification = messageNotification(context, post, config.previews, tap)
+    post(context, "$MESSAGES:${post.id}", MESSAGE_ID, notification)
+  }
+
+  internal fun messageNotification(context: Context, post: IncomingPost, previews: Boolean, tap: PendingIntent): Notification {
+    val builder = genericMessage(context)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setContentIntent(tap)
       .setAutoCancel(true)
       .setOnlyAlertOnce(true)
-      .build()
-    post(context, "$MESSAGES:${post.id}", MESSAGE_ID, notification)
+
+    // Do not attach sensitive extras at all when previews are off. Android can also
+    // request the public version independently, e.g. when the lock screen hides details.
+    if (previews) {
+      builder.setContentTitle(post.title)
+        .setContentText(post.body.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "New message")
+        .setStyle(NotificationCompat.BigTextStyle().bigText(post.body))
+        .setPublicVersion(genericMessage(context).build())
+    }
+    return builder.build()
+  }
+
+  private fun genericMessage(context: Context): NotificationCompat.Builder {
+    return NotificationCompat.Builder(context, MESSAGES)
+      .setSmallIcon(R.drawable.ic_pi_background)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setContentTitle("Pi Mobile")
+      .setContentText("New message")
   }
 
   private fun post(context: Context, tag: String?, id: Int, notification: Notification) {

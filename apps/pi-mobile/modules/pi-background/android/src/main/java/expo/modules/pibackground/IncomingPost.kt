@@ -45,7 +45,18 @@ internal fun incomingPost(event: JSONObject, userId: String, username: String): 
   val sender = data.optString("sender_name").ifBlank { "New message" }
   val room = data.optString("channel_display_name")
   val title = if (direct || room.isBlank()) sender else "$sender in $room"
-  return IncomingPost(id, channel, root, title.take(120), message.take(240).ifBlank { "New message" }, direct || mentioned)
+  val body = message.ifBlank {
+    if ((post.optJSONArray("file_ids")?.length() ?: 0) > 0) "Sent an attachment" else "New message"
+  }
+  return IncomingPost(id, channel, root, title.preview(120), body.preview(5120), direct || mentioned)
+}
+
+// NotificationCompat limits each text field to 5,120 UTF-16 units. Leave room for
+// an ellipsis instead of silently slicing through an emoji at the framework boundary.
+private fun String.preview(limit: Int): String {
+  if (length <= limit) return this
+  val end = if (this[limit - 2].isHighSurrogate()) limit - 2 else limit - 1
+  return take(end) + "…"
 }
 
 private val validId = Regex("[A-Za-z0-9_-]+")

@@ -17,6 +17,19 @@ Use a disposable emulator with no real accounts. Only the draft check should res
   A force-stop here would bypass the close path. Expo SQLite 55's default statement sweep caused a crash in `exsqlite3_finalize`.
   Check `adb logcat -b crash` and the [storage option](../src/features/storage/index.ts).
 
+## Notification shade
+
+With only a disposable, unlocked Android 16 emulator connected, run the native instrumentation tests from the
+generated `android/` directory after [building the APK](../README.md#development):
+
+```bash
+./gradlew :pi-background:connectedDebugAndroidTest
+```
+
+The test package grants itself notification permission, posts a synthetic message and uses Android's actual
+notification shade to expand and collapse it. It also checks hidden previews, lock-screen redaction and tap intent retention.
+No Mattermost credentials, server or live push delivery are involved. Run the manual locked-phone check below for real delivery.
+
 ## Message actions
 
 Run `bun run test:actions` with the same disposable emulator on demo Home or sign-in.

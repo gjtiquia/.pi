@@ -2,7 +2,7 @@
 
 ## issues
 
-- notification expand message (like mattermost)
+- [x] notification expand message (like mattermost)
 
 ## wishlist
 

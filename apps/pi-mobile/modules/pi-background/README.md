@@ -20,6 +20,20 @@ Call `stop` on logout or disable. A new account or token cancels the old socket,
   Mention detection uses server mentions, thread followers, direct/group messages and an explicit username fallback.
   This is not the server's push gateway: availability, schedules and thread preferences may differ.
 
+## Message previews
+
+Keep one alert per post so a tap still opens that exact reply.
+[Android's expanded notifications](https://developer.android.com/develop/ui/views/notifications/expanded)
+offer BigTextStyle for a single body and MessagingStyle for a conversation.
+[Mattermost's Android client][mm] uses MessagingStyle, groups by channel or thread and adds a reply action.
+Pi Mobile uses BigTextStyle to make room for a single long post without changing grouping or adding send actions.
+
+Only the preview-enabled builder receives a sender or message text.
+Android can display a separate public version on lock screens that hide sensitive content.
+The system chooses how many lines to show; the expanded notification is not a scrollable copy of the entire post.
+
+[mm]: https://github.com/mattermost/mattermost-mobile/blob/cefb198d7d36a0abc4d288ee4209a134ada6b40d/android/app/src/main/java/com/mattermost/helpers/CustomPushNotificationHelper.java#L191-L217
+
 ## Foreground service declaration
 
 Android [specialUse](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use) fits this socket.

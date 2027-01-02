@@ -24,6 +24,27 @@ class IncomingPostTest {
     check(parse() == null)
   }
 
+  @Test fun preservesMultilineTextBeyondTheOldPreviewCutoff() {
+    val body = "Test results\n\n" + "passed ".repeat(40) + "\nOne skipped"
+    post.put("message", body)
+    check(parse()?.body == body)
+  }
+
+  @Test fun truncatesOnlyAtTheAndroidLimitAndKeepsEmojiIntact() {
+    val body = "a".repeat(5118) + "😀" + "more"
+    post.put("message", body)
+    check(parse()?.body == "a".repeat(5118) + "…")
+    post.put("message", body.take(5120))
+    check(parse()?.body == body.take(5120))
+  }
+
+  @Test fun describesFileOnlyPostsWithoutExposingFilenames() {
+    post.put("message", "  ").put("file_ids", JSONArray().put("private-file"))
+    check(parse()?.body == "Sent an attachment")
+    post.remove("file_ids")
+    check(parse()?.body == "New message")
+  }
+
   @Test fun suppressesSelfEditsDeletesAndSilentPosts() {
     event.put("event", "post_edited")
     check(parse() == null)

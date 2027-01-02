@@ -53,7 +53,10 @@ Use the shrink icon or Android Back to return. Changes to Wrap in full screen do
 
 In Settings, turn on Stay connected, grant notification permission and allow background battery use.
 Check both permission indicators and the background service status after returning from Android settings.
-Previews are off by default. The quiet connection notification is separate from the New messages notification category.
+The quiet connection notification is separate from the New messages notification category.
+
+Show message previews is off by default. When enabled, expand a message notification in the Android shade to read more.
+Android limits how many lines fit. Tap the alert to open that post. When previews are off, even expanded alerts stay generic.
 
 This is a [direct connection](modules/pi-background/README.md), not Firebase, Gotify or Mattermost's push gateway.
 It can miss alerts while unreachable. Reopen the app after a force-stop, process death or reboot.

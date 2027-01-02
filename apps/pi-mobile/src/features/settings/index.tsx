@@ -107,7 +107,7 @@ export function SettingsScreen({ setup, change, done, pending, signOut, signIn }
           <Ionicons name={system.connected ? 'radio' : 'radio-outline'} size={20} color={colors.accent} />
           <Text style={detail}>Background service: {connected}</Text>
         </View>
-        {toggle('Show message previews', 'previews', 'Include the sender and message in notifications.')}
+        {toggle('Show message previews', 'previews', 'Show the sender and first line. Expand an alert to read more.')}
       </View>
       {step('notifications-outline', 'Notifications',
         'Allow Pi Mobile to show message alerts and connection status. In Android settings, also check the New messages category.',
