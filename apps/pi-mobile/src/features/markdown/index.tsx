@@ -1,7 +1,8 @@
 import { useNavigation } from '@react-navigation/native';
-import { memo, useMemo, type ReactNode } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useMemo, useState, type ReactNode } from 'react';
+import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { type light, type Screen, useWorkspace } from '../../ui';
+import { BlockViewer, HorizontalBlock } from './block-viewer';
 import { CodeBlock, CopyButton, MarkdownAction, monospace } from './code';
 import { messagePreview, parseMessage, plainTextBlocks, safeWebLink, type MarkdownNode } from './parse';
 
@@ -140,21 +141,52 @@ function MessageLink({ url, children }: { url: string; children: ReactNode }) {
   </Text>;
 }
 
-function Table({ node, appearance }: { node: MarkdownNode; appearance: Appearance }) {
+type TableProps = { node: MarkdownNode; appearance: Appearance };
+
+function Table({ node, appearance }: TableProps) {
+  // The collapsed message can end mid-table. Only show full-screen controls on the complete document.
+  if (appearance.preview) return <Grid node={node} appearance={appearance} wrap />;
+  return <View>
+    <BlockViewer kind="table" title="Table" colors={appearance.colors}>
+      {(wrap, fullScreen) => <Grid key={String(wrap)} node={node} appearance={appearance} wrap={wrap} fullScreen={fullScreen} />}
+    </BlockViewer>
+  </View>;
+}
+
+function Grid({ node, appearance, wrap, fullScreen }: TableProps & { wrap: boolean; fullScreen?: boolean }) {
   const { colors, fontSize } = appearance;
-  const rows = node.children.flatMap((section) => section.children);
+  const [width, setWidth] = useState(0);
+  const rows = node.children.flatMap(section => section.children);
+  const columns = rows[0]?.children.length || 1;
+  // Fill spare room in the viewer, leaving the leading grid border inside the viewport.
+  const baseWidth = Math.max(128, fontSize * 9, Math.floor((width - 1) / columns));
+  const [widths, setWidths] = useState<number[]>([]);
+
+  // In unwrapped mode Android measures the natural width (including inline styles and emoji).
+  // Share each column's widest measurement across its cells without truncating longer values.
+  function recordWidth(index: number, measured: number) {
+    if (measured <= (widths[index] ?? baseWidth) + 0.5) return;
+    setWidths(current => {
+      if (measured <= (current[index] ?? baseWidth) + 0.5) return current;
+      const next = current.slice();
+      next[index] = measured;
+      return next;
+    });
+  }
+
   return (
-    <ScrollView horizontal nestedScrollEnabled style={styles.tableScroll}>
+    <HorizontalBlock onWidth={fullScreen ? setWidth : undefined}>
       <View style={[styles.table, { borderColor: colors.line }]}>
         {rows.map((row, rowIndex) => <View key={rowIndex} style={[styles.tableRow, { borderColor: colors.line }]}>
           {row.children.map(({ token, children }, index) => {
             const heading = token.type === 'th_open';
             const align = token.attrGet('style');
             const textAlign = align === 'text-align:right' ? 'right' : align === 'text-align:center' ? 'center' : 'left';
-            return <View key={index} style={[styles.cell, {
-              width: Math.max(128, fontSize * 9), borderColor: colors.line,
+            const size = wrap ? { width: baseWidth } : { minWidth: Math.max(baseWidth, widths[index] ?? 0) };
+            return <View key={index} style={[styles.cell, size, {
+              borderColor: colors.line,
               backgroundColor: heading || rowIndex % 2 === 0 ? colors.surface : colors.bg,
-            }]}>
+            }]} onLayout={wrap ? undefined : event => recordWidth(index, event.nativeEvent.layout.width)}>
               <Text accessibilityRole={heading ? 'header' : undefined} style={{
                 color: colors.text, fontSize, textAlign, fontWeight: heading ? '700' : '400',
               }}>{renderInline(children, appearance)}</Text>
@@ -162,7 +194,7 @@ function Table({ node, appearance }: { node: MarkdownNode; appearance: Appearanc
           })}
         </View>)}
       </View>
-    </ScrollView>
+    </HorizontalBlock>
   );
 }
 
@@ -178,7 +210,6 @@ const styles = StyleSheet.create({
   inlineCode: { fontFamily: monospace },
   link: { textDecorationLine: 'underline' },
   rule: { height: StyleSheet.hairlineWidth },
-  tableScroll: { flexGrow: 0, maxWidth: '100%' },
   table: { borderTopWidth: 1, borderStartWidth: 1 },
   tableRow: { flexDirection: 'row', borderBottomWidth: 1 },
   cell: { paddingHorizontal: 8, paddingVertical: 6, borderEndWidth: 1 },

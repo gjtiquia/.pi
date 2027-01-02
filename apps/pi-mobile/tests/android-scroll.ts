@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import {
-  adb, app, assertAboveKeyboard, bounds, demo, find, keyboardTop, launchDemo, screen, swipe, tap, waitFor, waitUntil,
+  adb, app, assertAboveKeyboard, bounds, demo, find, keyboardTop, onlyDemoHome, screen, swipe, tap, waitFor, waitUntil,
 } from './android-device';
 
 const composer = 'Message #Scroll Lab';
@@ -127,20 +127,6 @@ function checkInlineMessage() {
   assert(!find(end, 'Jump to latest'), 'Bottom collapse lost the latest position.');
   tap(end, 'Go back');
   waitFor(demo);
-}
-
-function onlyDemoHome() {
-  const home = launchDemo();
-  tap(home, demo);
-  const panel = waitFor('Teams');
-  const start = panel.findIndex(node => node.includes('text="Accounts"'));
-  const end = panel.findIndex(node => node.includes('text="Teams"'));
-  const accounts = panel.slice(start, end);
-  const buttons = accounts.filter(node => node.includes(' clickable="true"'));
-  assert(start >= 0 && end > start && buttons.length === 2 && find(accounts, 'Add server') && find(accounts, 'Demo workspace'),
-    'Use a disposable emulator with only the offline demo account.');
-  tap(panel, 'Close');
-  return waitFor(demo);
 }
 
 function openScrollLab(home: string[]) {

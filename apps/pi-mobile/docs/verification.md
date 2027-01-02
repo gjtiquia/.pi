@@ -46,6 +46,17 @@ Use a portrait emulator with the software keyboard enabled.
 
 For the reasoning behind the checks see [timeline scrolling](references/timeline-scrolling.md).
 
+## Code blocks and tables
+
+Run [`bun run test:blocks`](../tests/android-blocks.ts) on a portrait emulator with only the offline demo.
+The test adds two messages to Scroll Lab through the Android share sheet. Use `bun run test:android` to reset them.
+
+- Hold briefly before dragging sideways inside an expanded message. A quick swipe alone can miss a gesture conflict.
+  The test checks the visible code pixels and the position of a table header, not just the presence of clipped text.
+- Toggle Wrap, open full screen and change Wrap again. Check both Android Back and the exit button.
+  The original inline controls should return at the same position with their previous state.
+- Open a shortened code sample full screen. Scroll vertically and confirm that the toolbar stays in place.
+
 ## Manual device checks
 
 - Switch between light and dark themes while Home is visible. Unread conversations should have a tinted row and a count.

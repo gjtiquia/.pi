@@ -30,6 +30,11 @@ Tap Latest to follow again. Returning from a thread keeps the channel where you 
 Tap Expand message to read a long post inline. Edits keep it open. Collapse it from the top or bottom.
 Exceptionally large or complex messages use continuous plain text instead of building an unbounded Markdown view.
 
+Swipe sideways inside wide code blocks and tables. Hold the surrounding message or tap `…` for message actions.
+Wrap starts off for code and on for table cells. Turning it off lets columns grow to fit their contents.
+Tap the expand icon to read the entire block full screen, even if the code preview is shortened.
+Use the shrink icon or Android Back to return. Changes to Wrap in full screen don't change the inline view.
+
 ## What works offline
 
 - Previously downloaded messages, files and drafts remain available locally. Opening a conversation fetches recent history.
@@ -114,6 +119,9 @@ bun run test:actions
 
 # Run the same reset and smoke checks followed by the scrolling regressions
 bun run test:scroll
+
+# Test horizontal gestures, wrapping, and full-screen reading with demo posts
+bun run test:blocks
 ```
 
 For remaining checks see [verification](docs/verification.md).

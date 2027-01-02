@@ -19,6 +19,20 @@ export function launchDemo() {
   return home;
 }
 
+export function onlyDemoHome() {
+  const home = launchDemo();
+  tap(home, demo);
+  const panel = waitFor('Teams');
+  const start = panel.findIndex(node => node.includes('text="Accounts"'));
+  const end = panel.findIndex(node => node.includes('text="Teams"'));
+  const accounts = panel.slice(start, end);
+  const buttons = accounts.filter(node => node.includes(' clickable="true"'));
+  assert(start >= 0 && end > start && buttons.length === 2 && find(accounts, 'Add server') && find(accounts, 'Demo workspace'),
+    'Use a disposable emulator with only the offline demo account.');
+  tap(panel, 'Close');
+  return waitFor(demo);
+}
+
 export function appPid() {
   const result = adb('shell', `pidof ${app} || true`).trim();
   assert(/^\d+$/.test(result), 'Pi Mobile process disappeared during database close. Check adb logcat -b crash.');

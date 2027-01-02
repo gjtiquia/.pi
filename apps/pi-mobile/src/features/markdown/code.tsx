@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { dark, type light } from '../../ui';
 import { highlightCode, type CodeSpan, type Tone } from './highlight';
+import { BlockViewer, HorizontalBlock } from './block-viewer';
 import { pageEnd } from './parse';
 
 type Colors = typeof light;
@@ -24,11 +25,10 @@ export function CodeBlock({ code, language, colors, fontSize, initiallyExpanded 
   const canExpand = end < code.length;
   const showFullCode = !canExpand || expanded;
   const fullHighlight = highlight?.code === code && highlight.language === language ? highlight.spans : null;
-  const spans = showFullCode ? fullHighlight : null;
   const palette = syntaxColors[colors.bg === dark.bg ? 'dark' : 'light'];
 
   useEffect(() => {
-    if (!showFullCode || !language || fullHighlight) return;
+    if (!language || fullHighlight) return;
     const applyHighlight = () => {
       const spans = highlightCode(code, language);
       if (spans) setHighlight({ code, language, spans });
@@ -45,21 +45,23 @@ export function CodeBlock({ code, language, colors, fontSize, initiallyExpanded 
     }
     const id = setTimeout(applyHighlight, 0);
     return () => clearTimeout(id);
-  }, [showFullCode, code, language, fullHighlight]);
+  }, [code, language, fullHighlight]);
+
+  const complete = fullHighlight?.map(({ text, tone }, index) => tone
+    ? <Text key={index} style={{ color: palette[tone] }}>{text}</Text>
+    : text) ?? code;
 
   return (
     <View style={[styles.code, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-      <View style={styles.header}>
-        <Text numberOfLines={1} style={[styles.language, { color: colors.muted }]}>{language || 'Code'}</Text>
-        <CopyButton text={code} colors={colors} noun="code" />
-      </View>
-      <ScrollView horizontal nestedScrollEnabled contentContainerStyle={{ paddingBottom: 5 }}>
-      <Text textBreakStrategy="simple" style={{ color: colors.text, fontFamily: monospace, fontSize }}>
-        {spans ? spans.map(({ text, tone }, index) => tone
-          ? <Text key={index} style={{ color: palette[tone] }}>{text}</Text>
-          : text) : code.slice(0, expanded ? code.length : end)}
-      </Text>
-      </ScrollView>
+      <BlockViewer kind="code" title={language || 'Code'} colors={colors}
+        action={<CopyButton text={code} colors={colors} noun="code" />}>
+        {(wrap, fullScreen) => {
+          const content = <Text textBreakStrategy="simple" style={{ color: colors.text, fontFamily: monospace, fontSize }}>
+            {showFullCode || fullScreen ? complete : code.slice(0, end)}
+          </Text>;
+          return wrap ? content : <HorizontalBlock>{content}</HorizontalBlock>;
+        }}
+      </BlockViewer>
       {canExpand && <MarkdownAction colors={colors} expanded={expanded} onPress={() => setExpanded(!expanded)}>
         {expanded ? 'Collapse code' : 'Expand code'}
       </MarkdownAction>}
@@ -100,7 +102,5 @@ export function MarkdownAction({ children, colors, expanded, onPress }: {
 
 const styles = StyleSheet.create({
   code: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingBottom: 8 },
-  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
-  language: { fontSize: 12, flexShrink: 1 },
   action: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
 });

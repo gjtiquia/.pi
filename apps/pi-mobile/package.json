@@ -11,6 +11,7 @@
     "test": "bun test src",
     "test:android": "bun tests/android-smoke.ts",
     "test:actions": "bun tests/android-actions.ts",
+    "test:blocks": "bun tests/android-blocks.ts",
     "test:scroll": "bun run test:android && bun tests/android-scroll.ts",
     "bundle": "expo export --platform android",
     "apk": "bun scripts/apk/index.ts",
